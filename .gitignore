@@ -1,0 +1,28 @@
+# Python backend
+__pycache__/
+*.pyc
+.env
+cigerrate.db
+venv/
+.venv/
+
+# Flutter
+mobile/.dart_tool/
+mobile/build/
+mobile/.flutter-plugins
+mobile/.flutter-plugins-dependencies
+mobile/*.iml
+
+# Admin
+admin/node_modules/
+admin/.next/
+admin/dist/
+admin/.env.local
+
+# OS
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/
