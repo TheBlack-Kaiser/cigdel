@@ -78,15 +78,12 @@ Your mobile app cannot connect to `localhost` on your computer when it's on a ph
 
 ### Option A: Render.com (free, easiest)
 1. Create account at https://render.com
-2. Create a new **Web Service**
-3. Connect your GitHub or upload the `backend/` folder from your project
-4. Runtime: `Python 3`
-5. Build command: `pip install -r requirements.txt`
-6. Start command: `uvicorn app.main:app --host 0.0.0.0 --port $PORT`
-7. Add environment variables:
+2. Connect your GitHub repository and create a **Blueprint** using the `render.yaml` file in the project root. It sets the service root to `backend/` and pins Python to 3.11, avoiding an unsupported source build of `pydantic-core`.
+   - If creating a **Web Service** manually instead, set **Root Directory** to `backend`, **Build Command** to `pip install -r requirements.txt`, **Start Command** to `uvicorn app.main:app --host 0.0.0.0 --port $PORT`, and add `PYTHON_VERSION` = `3.11.0`.
+3. Add environment variables:
    - `UPI_ID` = your UPI ID (e.g., `yourname@upi`)
    - `MERCHANT_NAME` = `Cigerrate`
-8. Deploy. You'll get a URL like `https://cigerrate-backend.onrender.com`
+4. Deploy. You'll get a URL like `https://cigerrate-backend.onrender.com`
 
 ### Option B: Keep it local (testing only)
 If you only test on an Android emulator on the same computer:
