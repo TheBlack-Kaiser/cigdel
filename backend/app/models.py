@@ -1,84 +1,143 @@
-from pydantic import BaseModel, Field
-from typing import Optional, List
 from datetime import datetime
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+
+Role = Literal["customer", "worker", "admin"]
+
 
 class UserCreate(BaseModel):
-    phone: str
-    name: Optional[str] = None
+    phone: str = Field(min_length=8, max_length=32, pattern=r"^\+?[1-9]\d{7,14}$")
+    name: str | None = Field(default=None, max_length=120)
+
+
+class OTPVerify(BaseModel):
+    phone: str = Field(min_length=8, max_length=32)
+    otp: str = Field(min_length=6, max_length=6, pattern=r"^\d{6}$")
+
 
 class UserOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     id: int
     phone: str
-    name: Optional[str]
-    age_verified: bool
-    class Config:
-        from_attributes = True
+    name: str | None
+    role: Role
+    active: bool
+    created_at: datetime
 
-class ProductBase(BaseModel):
-    brand: str
-    type: str = Field(..., pattern="^(box|single)$")
+
+class AuthResponse(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+    user: UserOut
+    firebase_custom_token: str | None = None
+
+
+class DeviceTokenRegistration(BaseModel):
+    token: str = Field(min_length=20, max_length=4096)
+    platform: Literal["android", "ios"]
+
+
+class ProductCreate(BaseModel):
+    brand: str = Field(min_length=1, max_length=120)
+    type: Literal["bar", "box"]
     price_cents: int = Field(ge=0)
     stock_qty: int = Field(ge=0, default=0)
-    image_url: Optional[str] = None
+    image_url: str | None = None
 
-class ProductCreate(ProductBase):
-    pass
 
 class ProductUpdate(BaseModel):
-    brand: Optional[str] = None
-    type: Optional[str] = None
-    price_cents: Optional[int] = Field(None, ge=0)
-    stock_qty: Optional[int] = Field(None, ge=0)
-    image_url: Optional[str] = None
+    brand: str | None = Field(default=None, min_length=1, max_length=120)
+    type: Literal["bar", "box"] | None = None
+    price_cents: int | None = Field(default=None, ge=0)
+    stock_qty: int | None = Field(default=None, ge=0)
+    image_url: str | None = None
+    active: bool | None = None
 
-class ProductOut(ProductBase):
+
+class ProductOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     id: int
-    class Config:
-        from_attributes = True
+    brand: str
+    type: str
+    price_cents: int
+    stock_qty: int
+    image_url: str | None
+    active: bool
+
 
 class OrderItemIn(BaseModel):
     product_id: int
-    qty: int = Field(ge=1)
+    qty: int = Field(ge=1, le=100)
+
 
 class OrderCreate(BaseModel):
-    delivery_address: str
-    payment_mode: str = Field(..., pattern="^(upi|cod)$")
-    items: List[OrderItemIn]
+    delivery_address: str = Field(min_length=5, max_length=1000)
+    payment_mode: Literal["upi", "cod"]
+    items: list[OrderItemIn] = Field(min_length=1, max_length=50)
+
 
 class OrderItemOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     id: int
     product_id: int
     qty: int
     unit_price_cents: int
-    class Config:
-        from_attributes = True
+
 
 class OrderOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     id: int
     user_id: int
     total_cents: int
     payment_mode: str
-    upi_ref: Optional[str]
     status: str
-    qr_url: Optional[str]
     delivery_address: str
-    assigned_to: Optional[str]
-    created_at: str
-    delivered_at: Optional[str]
-    items: List[OrderItemOut] = []
-    class Config:
-        from_attributes = True
+    qr_url: str | None
+    assigned_to: int | None = Field(validation_alias="assigned_to_id")
+    created_at: datetime
+    promised_at: datetime
+    delivered_at: datetime | None
+    proof_photo_url: str | None
+    items: list[OrderItemOut]
+
+
+class WorkerCreate(BaseModel):
+    phone: str = Field(min_length=8, max_length=32, pattern=r"^\+?[1-9]\d{7,14}$")
+    name: str = Field(min_length=1, max_length=120)
+
+
+class WorkerUpdate(BaseModel):
+    active: bool
+
+
+class WorkerAssignment(BaseModel):
+    worker_id: int
+
+
+class DeliveryStatusUpdate(BaseModel):
+    status: Literal["preparing", "out_for_delivery"]
+
+
+class DeliveryProof(BaseModel):
+    otp: str = Field(min_length=6, max_length=6, pattern=r"^\d{6}$")
+
+
+class PaymentCheckoutOut(BaseModel):
+    order_id: int
+    gateway_order_id: str
+    amount_cents: int
+    currency: str = "INR"
+    qr_url: str
+
 
 class PaymentVerify(BaseModel):
     order_id: int
-    upi_ref: str
-
-class DeliveryUpdate(BaseModel):
-    order_id: int
-    status: str = Field(..., pattern="^(preparing|out_for_delivery|delivered|cancelled)$")
-    assigned_to: Optional[str] = None
-    proof_photo_url: Optional[str] = None
-
-class AgeVerify(BaseModel):
-    user_id: int
-    verified: bool
+    razorpay_order_id: str
+    razorpay_payment_id: str
+    razorpay_signature: str

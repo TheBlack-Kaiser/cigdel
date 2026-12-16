@@ -1,0 +1,249 @@
+:root {
+  color-scheme: light;
+  --ink: #1d2722;
+  --muted: #62706a;
+  --line: #dce4df;
+  --paper: #ffffff;
+  --wash: #f3f6f4;
+  --green: #17653f;
+  --green-dark: #10472c;
+  --red: #a82f2f;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--wash);
+  color: var(--ink);
+  font-family: Arial, Helvetica, sans-serif;
+}
+
+button,
+input,
+select {
+  font: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+.shell {
+  width: min(1200px, calc(100% - 32px));
+  margin: 32px auto;
+}
+
+.topbar,
+.panel,
+.login-card {
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: 0 2px 8px #1d27220a;
+}
+
+.topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 18px 22px;
+}
+
+.topbar h1,
+.panel h2 {
+  margin: 0;
+}
+
+.topbar p,
+.muted {
+  color: var(--muted);
+}
+
+.tabs {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  margin: 18px 0;
+}
+
+.tabs button,
+.secondary {
+  background: var(--paper);
+  border: 1px solid var(--line);
+  color: var(--ink);
+}
+
+.tabs button {
+  padding: 10px 14px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.tabs button.active,
+button.primary {
+  color: white;
+  background: var(--green);
+  border: 1px solid var(--green);
+}
+
+button.primary:hover,
+.tabs button.active:hover {
+  background: var(--green-dark);
+}
+
+button.danger {
+  color: var(--red);
+  background: white;
+  border: 1px solid #e8caca;
+}
+
+button,
+input,
+select {
+  border-radius: 7px;
+  padding: 9px 11px;
+}
+
+button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.panel {
+  padding: 20px;
+  margin-bottom: 16px;
+  overflow-x: auto;
+}
+
+.panel-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 12px;
+}
+
+.grid input,
+.grid select,
+.toolbar select,
+.toolbar input {
+  width: 100%;
+  border: 1px solid var(--line);
+  background: white;
+}
+
+.toolbar,
+.actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.toolbar {
+  margin: 14px 0;
+}
+
+.toolbar > * {
+  width: auto;
+}
+
+.table-wrap {
+  overflow-x: auto;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  min-width: 720px;
+}
+
+th,
+td {
+  padding: 11px 9px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: middle;
+}
+
+th {
+  color: var(--muted);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+td input,
+td select {
+  width: 100%;
+  min-width: 92px;
+  border: 1px solid var(--line);
+}
+
+.notice {
+  padding: 12px 14px;
+  margin: 14px 0;
+  border-radius: 8px;
+  background: #e8f3ec;
+  color: var(--green-dark);
+}
+
+.notice.error {
+  background: #faeaea;
+  color: var(--red);
+}
+
+.login-wrap {
+  display: grid;
+  place-items: center;
+  min-height: 100vh;
+  padding: 20px;
+}
+
+.login-card {
+  width: min(440px, 100%);
+  padding: 28px;
+}
+
+.login-card input {
+  width: 100%;
+  border: 1px solid var(--line);
+  margin: 8px 0 14px;
+}
+
+.login-card button {
+  width: 100%;
+  margin-top: 8px;
+}
+
+.stat {
+  padding: 16px;
+  border-radius: 9px;
+  background: var(--wash);
+}
+
+.stat strong {
+  display: block;
+  font-size: 1.4rem;
+  margin-top: 6px;
+}
+
+@media (max-width: 640px) {
+  .shell {
+    width: calc(100% - 20px);
+    margin: 10px auto;
+  }
+
+  .topbar {
+    align-items: flex-start;
+  }
+}

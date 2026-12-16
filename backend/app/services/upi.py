@@ -1,7 +1,7 @@
 import uuid
 from urllib.parse import quote
 
-def generate_upi_qr(upi_id: str, amount_cents: int, order_id: int, merchant_name: str = "Cigerrate") -> str:
+def generate_upi_qr(upi_id: str, amount_cents: int, order_id: int, merchant_name: str = "Chocolate Delivery") -> str:
     amount_rupees = amount_cents / 100
     txn_ref = f"ORD{order_id}"
     params = {
@@ -9,7 +9,7 @@ def generate_upi_qr(upi_id: str, amount_cents: int, order_id: int, merchant_name
         "pn": quote(merchant_name),
         "am": f"{amount_rupees:.2f}",
         "cu": "INR",
-        "tn": quote(f"Cigerrate Order {order_id}"),
+        "tn": quote(f"Chocolate Delivery Order {order_id}"),
         "tr": txn_ref,
     }
     query = "&".join(f"{k}={v}" for k, v in params.items())

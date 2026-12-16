@@ -9,3 +9,29 @@ services:
     envVars:
       - key: PYTHON_VERSION
         value: "3.11.0"
+      - key: JWT_SECRET_KEY
+        generateValue: true
+      - key: OTP_HASH_SECRET
+        generateValue: true
+      - key: OTP_PROVIDER
+        value: console
+      - key: DATABASE_URL
+        sync: false
+      - key: ADMIN_PHONE
+        sync: false
+      - key: RAZORPAY_KEY_ID
+        sync: false
+      - key: RAZORPAY_KEY_SECRET
+        sync: false
+      - key: RAZORPAY_WEBHOOK_SECRET
+        sync: false
+      - key: FIREBASE_SERVICE_ACCOUNT_JSON
+        sync: false
+      - key: FIREBASE_PROJECT_ID
+        sync: false
+      - key: FIREBASE_DATABASE_URL
+        sync: false
+      - key: FIREBASE_STORAGE_BUCKET
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false

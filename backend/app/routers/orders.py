@@ -1,87 +1,130 @@
-from fastapi import APIRouter, HTTPException
-from app.database import get_conn
-from app.models import OrderCreate, OrderOut, OrderItemOut
-from app.services.upi import generate_upi_qr, generate_qr_code_url
-from app.routers.users import require_age_verified
+from datetime import timedelta
+
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy import select
+from sqlalchemy.orm import Session, selectinload
+
+from app.database import get_db
+from app.entities import Order, OrderItem, Product, User, utc_now
+from app.models import OrderCreate, OrderOut
+from app.security import get_current_user
+from app.services.firebase import publish_order_update
 
 router = APIRouter()
 
-UPI_ID = "cigerrate@upi"
 
-@router.post("", response_model=OrderOut)
-def create_order(order: OrderCreate, user_id: int):
-    require_age_verified(user_id)
-    with get_conn() as conn:
-        total = 0
-        for item in order.items:
-            product = conn.execute("SELECT * FROM products WHERE id = ?", (item.product_id,)).fetchone()
-            if not product:
-                raise HTTPException(status_code=404, detail=f"Product {item.product_id} not found")
-            if product["stock_qty"] < item.qty:
-                raise HTTPException(status_code=400, detail=f"Insufficient stock for {product['brand']}")
-            total += product["price_cents"] * item.qty
+@router.post("", response_model=OrderOut, status_code=status.HTTP_201_CREATED)
+def create_order(
+    payload: OrderCreate,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    if user.role != "customer":
+        raise HTTPException(status_code=403, detail="Only customers can place orders")
 
-        cur = conn.execute(
-            "INSERT INTO orders (user_id, total_cents, payment_mode, delivery_address, qr_url) VALUES (?, ?, ?, ?, ?)",
-            (user_id, total, order.payment_mode, order.delivery_address, None),
+    quantities: dict[int, int] = {}
+    for item in payload.items:
+        quantities[item.product_id] = quantities.get(item.product_id, 0) + item.qty
+
+    products: dict[int, Product] = {}
+    for product_id in sorted(quantities):
+        product = db.scalar(
+            select(Product).where(Product.id == product_id, Product.active.is_(True)).with_for_update()
         )
-        order_id = cur.lastrowid
-
-        for item in order.items:
-            product = conn.execute("SELECT price_cents FROM products WHERE id = ?", (item.product_id,)).fetchone()
-            conn.execute(
-                "INSERT INTO order_items (order_id, product_id, qty, unit_price_cents) VALUES (?, ?, ?, ?)",
-                (order_id, item.product_id, item.qty, product["price_cents"]),
+        if product is None:
+            raise HTTPException(status_code=404, detail=f"Product {product_id} not found")
+        if product.stock_qty < quantities[product_id]:
+            raise HTTPException(status_code=400, detail=f"Insufficient stock for {product.brand}")
+        if product.price_cents <= 0:
+            raise HTTPException(
+                status_code=409,
+                detail=f"Set a valid price for {product.brand} before accepting orders",
             )
-            conn.execute("UPDATE products SET stock_qty = stock_qty - ? WHERE id = ?", (item.qty, item.product_id))
+        products[product_id] = product
 
-        qr_url = None
-        if order.payment_mode == "upi":
-            upi_url = generate_upi_qr(UPI_ID, total, order_id)
-            qr_url = generate_qr_code_url(upi_url)
-            conn.execute("UPDATE orders SET qr_url = ? WHERE id = ?", (qr_url, order_id))
+    total_cents = sum(
+        products[product_id].price_cents * quantity
+        for product_id, quantity in quantities.items()
+    )
+    now = utc_now()
+    order = Order(
+        user_id=user.id,
+        total_cents=total_cents,
+        payment_mode=payload.payment_mode,
+        status="pending",
+        delivery_address=payload.delivery_address.strip(),
+        promised_at=now + timedelta(minutes=10),
+    )
+    db.add(order)
+    for product_id, quantity in quantities.items():
+        product = products[product_id]
+        product.stock_qty -= quantity
+        order.items.append(
+            OrderItem(
+                product_id=product_id,
+                qty=quantity,
+                unit_price_cents=product.price_cents,
+            )
+        )
+    db.commit()
+    db.refresh(order)
+    publish_order_update(db, order)
+    return order
 
-        conn.commit()
-
-        rows = conn.execute("SELECT * FROM order_items WHERE order_id = ?", (order_id,)).fetchall()
-        items = [OrderItemOut(**dict(r)) for r in rows]
-        order_row = conn.execute("SELECT * FROM orders WHERE id = ?", (order_id,)).fetchone()
-
-    return OrderOut(**dict(order_row), items=items)
 
 @router.get("", response_model=list[OrderOut])
-def list_orders(user_id: int = None):
-    with get_conn() as conn:
-        if user_id:
-            rows = conn.execute("SELECT * FROM orders WHERE user_id = ? ORDER BY created_at DESC", (user_id,)).fetchall()
-        else:
-            rows = conn.execute("SELECT * FROM orders ORDER BY created_at DESC").fetchall()
-    result = []
-    for row in rows:
-        oid = row["id"]
-        items = conn.execute("SELECT * FROM order_items WHERE order_id = ?", (oid,)).fetchall()
-        result.append(OrderOut(**dict(row), items=[OrderItemOut(**dict(i)) for i in items]))
-    return result
+def list_orders(
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    if user.role == "worker":
+        raise HTTPException(status_code=403, detail="Workers should use the delivery queue")
+    query = select(Order).options(selectinload(Order.items)).order_by(Order.created_at.desc())
+    if user.role == "customer":
+        query = query.where(Order.user_id == user.id)
+    return db.scalars(query).all()
+
 
 @router.get("/{order_id}", response_model=OrderOut)
-def get_order(order_id: int):
-    with get_conn() as conn:
-        row = conn.execute("SELECT * FROM orders WHERE id = ?", (order_id,)).fetchone()
-    if not row:
+def get_order(
+    order_id: int,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    order = db.scalar(
+        select(Order).options(selectinload(Order.items)).where(Order.id == order_id)
+    )
+    if order is None:
         raise HTTPException(status_code=404, detail="Order not found")
-    items = conn.execute("SELECT * FROM order_items WHERE order_id = ?", (order_id,)).fetchall()
-    return OrderOut(**dict(row), items=[OrderItemOut(**dict(i)) for i in items])
+    if user.role == "customer" and order.user_id != user.id:
+        raise HTTPException(status_code=404, detail="Order not found")
+    if user.role == "worker" and order.assigned_to_id != user.id:
+        raise HTTPException(status_code=403, detail="Order is not assigned to this worker")
+    return order
 
-@router.patch("/{order_id}/status")
-def update_order_status(order_id: int, status: str):
-    with get_conn() as conn:
-        row = conn.execute("SELECT id FROM orders WHERE id = ?", (order_id,)).fetchone()
-        if not row:
-            raise HTTPException(status_code=404, detail="Order not found")
-        delivered_at = None
-        if status == "delivered":
-            from datetime import datetime
-            delivered_at = datetime.utcnow().isoformat()
-        conn.execute("UPDATE orders SET status = ?, delivered_at = ? WHERE id = ?", (status, delivered_at, order_id))
-        conn.commit()
-    return {"message": f"status updated to {status}"}
+
+@router.post("/{order_id}/cancel", response_model=OrderOut)
+def cancel_order(
+    order_id: int,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    order = db.get(Order, order_id)
+    if order is None:
+        raise HTTPException(status_code=404, detail="Order not found")
+    if user.role == "customer":
+        if order.user_id != user.id or order.status != "pending":
+            raise HTTPException(status_code=403, detail="Only your pending orders can be cancelled")
+    elif user.role != "admin":
+        raise HTTPException(status_code=403, detail="Insufficient permissions")
+    if order.status in {"delivered", "cancelled"}:
+        raise HTTPException(status_code=409, detail="Order cannot be cancelled")
+    order.status = "cancelled"
+    for item in order.items:
+        product = db.get(Product, item.product_id)
+        if product is not None and product.active:
+            product.stock_qty += item.qty
+    db.commit()
+    db.refresh(order)
+    publish_order_update(db, order)
+    return order

@@ -1,4 +1,4 @@
-# Cigerrate Mobile (Flutter)
+# Chocolate Delivery Mobile (Flutter)
 
 ## Prerequisites
 Install Flutter: https://docs.flutter.dev/get-started/install
@@ -7,15 +7,20 @@ Install Flutter: https://docs.flutter.dev/get-started/install
 ```bash
 cd mobile
 flutter pub get
-flutter run
+flutter run --dart-define=API_BASE_URL=http://10.0.2.2:8000
 ```
 
-> Note: `baseUrl` in `lib/services/api_service.dart` is set to the Android emulator (`10.0.2.2`). For a physical device, replace it with your computer's local IP (e.g., `http://192.168.x.x:8000`).
+`10.0.2.2` connects an Android emulator to a backend running on the host computer. For a physical phone, pass the computer's LAN address instead. For a release build, use the deployed HTTPS API URL:
 
-## Screens (to build)
-- LoginScreen — OTP send/verify
-- CatalogScreen — product list (box/single), add to cart
-- CartScreen — review order, delivery address, payment mode (UPI/COD)
-- PaymentScreen — UPI QR display + COD option
-- OrderStatusScreen — live delivery tracking
-- Age gate (18+) on first login
+```bash
+flutter build apk --release --dart-define=API_BASE_URL=https://your-api.onrender.com
+```
+
+## Features
+
+- Phone OTP sign-in and customer ordering
+- Chocolate catalog, cart, delivery address, UPI QR and cash on delivery
+- Order history, status updates, realtime refresh, and push notification hooks
+- Worker queue, delivery OTP, proof photo, history, and earnings
+
+The starter catalog contains Toblerone and Dairy Milk Silk drafts. An administrator must set price and stock and upload authorized product photos before the items become available.

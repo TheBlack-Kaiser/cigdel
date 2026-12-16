@@ -4,20 +4,21 @@ import 'services/api_service.dart';
 import 'screens/login_screen.dart';
 
 void main() {
-  runApp(const CigerrateApp());
+  runApp(const ChocolateDeliveryApp());
 }
 
-class CigerrateApp extends StatelessWidget {
-  const CigerrateApp({super.key});
+class ChocolateDeliveryApp extends StatelessWidget {
+  const ChocolateDeliveryApp({super.key});
 
   @override
   Widget build(BuildContext context) {
     return ChangeNotifierProvider(
       create: (_) => ApiService(),
       child: MaterialApp(
-        title: 'Cigerrate Delivery',
+        title: 'Chocolate Delivery',
         debugShowCheckedModeBanner: false,
-        theme: ThemeData(useMaterial3: true, colorSchemeSeed: const Color(0xFF1a1a1a)),
+        theme: ThemeData(
+            useMaterial3: true, colorSchemeSeed: const Color(0xFF1a1a1a)),
         home: const LoginScreen(),
       ),
     );

@@ -1,53 +1,102 @@
-from fastapi import APIRouter, HTTPException, Depends
-from app.database import get_conn, init_db
-from app.models import UserCreate, UserOut
-from app.services.otp import generate_otp, verify_otp, is_verified, send_otp_sms
+from datetime import datetime, timedelta, timezone
+
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.database import get_db
+from app.entities import OtpChallenge, User
+from app.models import AuthResponse, OTPVerify, UserCreate, UserOut
+from app.security import create_access_token, get_current_user
+from app.services.firebase import create_firebase_custom_token
+from app.services.otp import generate_otp, hash_otp, otp_matches, send_otp_sms
 
 router = APIRouter()
 
-init_db()
 
-@router.post("/send-otp")
-def send_otp(user: UserCreate):
-    with get_conn() as conn:
-        existing = conn.execute("SELECT id FROM users WHERE phone = ?", (user.phone,)).fetchone()
-        if not existing:
-            conn.execute("INSERT INTO users (phone, name) VALUES (?, ?)", (user.phone, user.name))
-            conn.commit()
-    otp = generate_otp(user.phone)
-    send_otp_sms(user.phone, otp)
-    return {"message": "OTP sent", "phone": user.phone}
+def _as_utc(value: datetime) -> datetime:
+    if value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc)
 
-@router.post("/verify-otp", response_model=UserOut)
-def verify_otp_endpoint(phone: str, otp: str):
-    if not verify_otp(phone, otp):
+
+@router.post("/send-otp", status_code=status.HTTP_200_OK)
+def send_otp(payload: UserCreate, db: Session = Depends(get_db)):
+    phone = payload.phone.strip()
+    user = db.scalar(select(User).where(User.phone == phone))
+    if user is None:
+        user = User(phone=phone, name=payload.name, role="customer")
+        db.add(user)
+        db.flush()
+    elif not user.active:
+        raise HTTPException(status_code=403, detail="This account is disabled")
+    elif payload.name and not user.name:
+        user.name = payload.name
+
+    now = datetime.now(timezone.utc)
+    challenge = db.scalar(select(OtpChallenge).where(OtpChallenge.phone == phone))
+    if challenge and (now - _as_utc(challenge.created_at)).total_seconds() < 60:
+        raise HTTPException(status_code=429, detail="Please wait before requesting another OTP")
+
+    otp = generate_otp()
+    if challenge is None:
+        challenge = OtpChallenge(phone=phone, code_hash=hash_otp(phone, otp), expires_at=now)
+        db.add(challenge)
+    else:
+        challenge.code_hash = hash_otp(phone, otp)
+        challenge.expires_at = now
+        challenge.attempts = 0
+        challenge.consumed = False
+    challenge.expires_at = now + timedelta(minutes=5)
+    challenge.created_at = now
+    db.commit()
+    send_otp_sms(phone, otp)
+    return {"message": "OTP sent", "phone": phone}
+
+
+@router.post("/verify-otp", response_model=AuthResponse)
+def verify_otp(payload: OTPVerify, db: Session = Depends(get_db)):
+    phone = payload.phone.strip()
+    challenge = db.scalar(select(OtpChallenge).where(OtpChallenge.phone == phone))
+    user = db.scalar(select(User).where(User.phone == phone))
+    now = datetime.now(timezone.utc)
+    if (
+        challenge is None
+        or user is None
+        or challenge.consumed
+        or challenge.attempts >= 5
+        or _as_utc(challenge.expires_at) < now
+    ):
         raise HTTPException(status_code=400, detail="Invalid or expired OTP")
-    with get_conn() as conn:
-        user = conn.execute("SELECT * FROM users WHERE phone = ?", (phone,)).fetchone()
-        if not user:
-            raise HTTPException(status_code=404, detail="User not found")
-    return UserOut(**dict(user))
+
+    challenge.attempts += 1
+    if not otp_matches(phone, payload.otp, challenge.code_hash):
+        db.commit()
+        raise HTTPException(status_code=400, detail="Invalid or expired OTP")
+
+    challenge.consumed = True
+    db.commit()
+    return AuthResponse(
+        access_token=create_access_token(user),
+        user=UserOut.model_validate(user),
+        firebase_custom_token=create_firebase_custom_token(user.id, user.role),
+    )
+
+
+@router.get("/me", response_model=UserOut)
+def get_me(user: User = Depends(get_current_user)):
+    return user
+
 
 @router.get("/{user_id}", response_model=UserOut)
-def get_user(user_id: int):
-    with get_conn() as conn:
-        user = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
-    if not user:
+def get_user(
+    user_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    if current_user.id != user_id and current_user.role != "admin":
+        raise HTTPException(status_code=403, detail="Insufficient permissions")
+    user = db.get(User, user_id)
+    if user is None:
         raise HTTPException(status_code=404, detail="User not found")
-    return UserOut(**dict(user))
-
-@router.post("/{user_id}/age-verify")
-def age_verify(user_id: int, verified: bool):
-    with get_conn() as conn:
-        conn.execute("UPDATE users SET age_verified = ? WHERE id = ?", (1 if verified else 0, user_id))
-        conn.commit()
-        user = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
-    if not user:
-        raise HTTPException(status_code=404, detail="User not found")
-    return UserOut(**dict(user))
-
-def require_age_verified(user_id: int):
-    with get_conn() as conn:
-        user = conn.execute("SELECT age_verified FROM users WHERE id = ?", (user_id,)).fetchone()
-    if not user or not user["age_verified"]:
-        raise HTTPException(status_code=403, detail="Age verification required (18+)")
+    return user
