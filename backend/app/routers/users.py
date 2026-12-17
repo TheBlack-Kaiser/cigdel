@@ -28,6 +28,8 @@ def send_otp(payload: UserCreate, db: Session = Depends(get_db)):
         user = User(phone=phone, name=payload.name, role="customer")
         db.add(user)
         db.flush()
+    elif user.role not in {"customer", "admin"}:
+        raise HTTPException(status_code=403, detail="This account role is no longer supported")
     elif not user.active:
         raise HTTPException(status_code=403, detail="This account is disabled")
     elif payload.name and not user.name:

@@ -102,6 +102,68 @@ class ApiService extends ChangeNotifier {
         .toList();
   }
 
+  Future<Product> createProduct({
+    required String brand,
+    required String type,
+    required int priceCents,
+    required int stockQty,
+  }) async {
+    final response = await _send(() => http.post(
+          Uri.parse('$baseUrl/api/products'),
+          headers: _headers(),
+          body: jsonEncode({
+            'brand': brand,
+            'type': type,
+            'price_cents': priceCents,
+            'stock_qty': stockQty,
+          }),
+        ));
+    _requireSuccess(response);
+    return Product.fromJson(_decode(response.body) as Map<String, dynamic>);
+  }
+
+  Future<Product> updateProduct(
+      int productId, Map<String, dynamic> changes) async {
+    final response = await _send(() => http.patch(
+          Uri.parse('$baseUrl/api/products/$productId'),
+          headers: _headers(),
+          body: jsonEncode(changes),
+        ));
+    _requireSuccess(response);
+    return Product.fromJson(_decode(response.body) as Map<String, dynamic>);
+  }
+
+  Future<void> deleteProduct(int productId) async {
+    final response = await _send(() => http.delete(
+          Uri.parse('$baseUrl/api/products/$productId'),
+          headers: _headers(json: false),
+        ));
+    _requireSuccess(response);
+  }
+
+  Future<void> uploadProductImage({
+    required int productId,
+    required String filePath,
+  }) async {
+    final request = http.MultipartRequest(
+      'POST',
+      Uri.parse('$baseUrl/api/products/$productId/image'),
+    );
+    if (token != null) request.headers['Authorization'] = 'Bearer $token';
+    request.files.add(await http.MultipartFile.fromPath('image', filePath));
+    http.Response response;
+    try {
+      response = await http.Response.fromStream(await request.send());
+    } on SocketException catch (error) {
+      throw ApiException('Network error: ${error.message}');
+    } on HttpException catch (error) {
+      throw ApiException('Network error: ${error.message}');
+    } on http.ClientException catch (error) {
+      throw ApiException('Network error: ${error.message}');
+    }
+    _requireSuccess(response);
+  }
+
   Future<Order> createOrder({
     required String deliveryAddress,
     required String paymentMode,
@@ -130,6 +192,39 @@ class ApiService extends ChangeNotifier {
     return list
         .map((item) => Order.fromJson(item as Map<String, dynamic>))
         .toList();
+  }
+
+  Future<List<Order>> getAdminOrders() async {
+    final response = await _send(() => http.get(
+          Uri.parse('$baseUrl/api/admin/orders'),
+          headers: _headers(json: false),
+        ));
+    _requireSuccess(response);
+    final list = _decode(response.body) as List;
+    return list
+        .map((item) => Order.fromJson(item as Map<String, dynamic>))
+        .toList();
+  }
+
+  Future<void> startAdminDelivery(int orderId) async {
+    final response = await _send(() => http.post(
+          Uri.parse('$baseUrl/api/admin/orders/$orderId/delivery-otp'),
+          headers: _headers(),
+        ));
+    _requireSuccess(response);
+  }
+
+  Future<Order> completeAdminDelivery({
+    required int orderId,
+    required String otp,
+  }) async {
+    final response = await _send(() => http.post(
+          Uri.parse('$baseUrl/api/admin/orders/$orderId/complete'),
+          headers: _headers(),
+          body: jsonEncode({'otp': otp}),
+        ));
+    _requireSuccess(response);
+    return Order.fromJson(_decode(response.body) as Map<String, dynamic>);
   }
 
   Future<Map<String, dynamic>> createPaymentQr(int orderId) async {
@@ -163,71 +258,6 @@ class ApiService extends ChangeNotifier {
     _requireSuccess(response);
   }
 
-  Future<List<Order>> getDeliveryQueue() async {
-    final response = await _send(() => http.get(
-          Uri.parse('$baseUrl/api/delivery/orders'),
-          headers: _headers(json: false),
-        ));
-    _requireSuccess(response);
-    final list = _decode(response.body) as List;
-    return list
-        .map((item) => Order.fromJson(item as Map<String, dynamic>))
-        .toList();
-  }
-
-  Future<List<Order>> getDeliveryHistory() async {
-    final response = await _send(() => http.get(
-          Uri.parse('$baseUrl/api/delivery/history'),
-          headers: _headers(json: false),
-        ));
-    _requireSuccess(response);
-    final list = _decode(response.body) as List;
-    return list
-        .map((item) => Order.fromJson(item as Map<String, dynamic>))
-        .toList();
-  }
-
-  Future<Map<String, dynamic>> getDeliveryEarnings() async {
-    final response = await _send(() => http.get(
-          Uri.parse('$baseUrl/api/delivery/earnings'),
-          headers: _headers(json: false),
-        ));
-    _requireSuccess(response);
-    return _decode(response.body) as Map<String, dynamic>;
-  }
-
-  Future<Order> _workerOrderRequest(
-    String path, {
-    String method = 'POST',
-    Map<String, dynamic>? body,
-  }) async {
-    final uri = Uri.parse('$baseUrl$path');
-    final response = switch (method) {
-      'PATCH' => await _send(() => http.patch(
-            uri,
-            headers: _headers(),
-            body: jsonEncode(body),
-          )),
-      _ => await _send(() => http.post(
-            uri,
-            headers: _headers(),
-            body: body == null ? null : jsonEncode(body),
-          )),
-    };
-    _requireSuccess(response);
-    return Order.fromJson(_decode(response.body) as Map<String, dynamic>);
-  }
-
-  Future<Order> acceptOrder(int orderId) => _workerOrderRequest(
-        '/api/delivery/orders/$orderId/accept',
-      );
-
-  Future<Order> startDelivery(int orderId) => _workerOrderRequest(
-        '/api/delivery/orders/$orderId/status',
-        method: 'PATCH',
-        body: {'status': 'out_for_delivery'},
-      );
-
   Future<void> requestDeliveryOtp(int orderId) async {
     final response = await _send(() => http.post(
           Uri.parse('$baseUrl/api/delivery/orders/$orderId/delivery-otp'),
@@ -235,42 +265,6 @@ class ApiService extends ChangeNotifier {
         ));
     _requireSuccess(response);
   }
-
-  Future<String> uploadDeliveryProof({
-    required int orderId,
-    required String filePath,
-  }) async {
-    final request = http.MultipartRequest(
-      'POST',
-      Uri.parse('$baseUrl/api/delivery/orders/$orderId/proof-photo'),
-    );
-    if (token != null) request.headers['Authorization'] = 'Bearer $token';
-    request.files.add(await http.MultipartFile.fromPath('photo', filePath));
-    http.Response response;
-    try {
-      response = await http.Response.fromStream(await request.send());
-    } on SocketException catch (error) {
-      throw ApiException('Network error: ${error.message}');
-    } on HttpException catch (error) {
-      throw ApiException('Network error: ${error.message}');
-    } on http.ClientException catch (error) {
-      throw ApiException('Network error: ${error.message}');
-    }
-    _requireSuccess(response);
-    final body = _decode(response.body) as Map<String, dynamic>;
-    return body['proof_photo_url'] as String;
-  }
-
-  Future<Order> completeDelivery({
-    required int orderId,
-    required String otp,
-  }) =>
-      _workerOrderRequest(
-        '/api/delivery/orders/$orderId/complete',
-        body: {
-          'otp': otp,
-        },
-      );
 
   void logout() {
     token = null;

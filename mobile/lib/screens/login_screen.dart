@@ -2,8 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../services/api_service.dart';
+import 'admin_home_screen.dart';
 import 'customer_home_screen.dart';
-import 'worker_home_screen.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -55,14 +55,16 @@ class _LoginScreenState extends State<LoginScreen> {
       final user =
           await api.verifyOtp(phoneCtrl.text.trim(), otpCtrl.text.trim());
       if (!mounted) return;
+      final Widget destination;
       if (user.role == 'admin') {
-        setState(() => message = 'Admin accounts use the web dashboard.');
+        destination = const AdminHomeScreen();
+      } else if (user.role == 'customer') {
+        destination = const CustomerHomeScreen();
+      } else {
         api.logout();
+        setState(() => message = 'This account is no longer supported.');
         return;
       }
-      final Widget destination = user.role == 'worker'
-          ? const WorkerHomeScreen()
-          : const CustomerHomeScreen();
       Navigator.of(context).pushReplacement(
         MaterialPageRoute<void>(builder: (_) => destination),
       );

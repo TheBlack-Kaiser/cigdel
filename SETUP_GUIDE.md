@@ -30,9 +30,15 @@ uvicorn app.main:app --reload
 
 API docs: <http://localhost:8000/docs>. Development OTPs are printed to the backend console. This adapter does not send SMS.
 
-## 2. Open the admin dashboard
+## 2. Use the in-app admin area
 
-In another terminal:
+Sign in to the Flutter app with the phone number configured as `ADMIN_PHONE`. The app opens the admin Orders and Inventory pages for this account; customer accounts see the shop instead. Admins personally deliver orders: tap **Complete order**, ask the customer for the delivery OTP, and enter it to finish the order.
+
+The current OTP adapter prints codes in backend logs rather than sending SMS. This includes login and delivery codes; configure an SMS provider before public use.
+
+## 3. Optional PC dashboard
+
+The Next.js dashboard can also be run in a browser from a PC:
 
 ```bash
 cd admin
@@ -46,11 +52,11 @@ Set `NEXT_PUBLIC_API_BASE_URL=http://localhost:8000` in `.env.local`, and set th
 npm run dev
 ```
 
-Open <http://localhost:3000> and sign in using the configured admin phone. During development, check the backend console for the OTP.
+Open <http://localhost:3000> and sign in using the configured admin phone. During development, check the backend console for the OTP. This dashboard contains only Orders and Inventory.
 
-On first startup, the backend seeds draft entries named **Toblerone** and **Dairy Milk Silk**. In the dashboard inventory, set each product's price and stock, then use its image input to upload a JPEG, PNG, or WebP photo (up to 5 MB). Only upload photos you have permission to use.
+On first startup, the backend seeds **Single** and **Box** draft variants for **Toblerone** and **Dairy Milk Silk**. In Inventory, set each variant's price and stock, then upload an authorized JPEG, PNG, or WebP photo (up to 5 MB). A product with order history can be hidden but not permanently removed.
 
-## 3. Run/build the Flutter app
+## 4. Run/build the Flutter app
 
 ```bash
 cd mobile
@@ -66,7 +72,7 @@ flutter build apk --release --dart-define=API_BASE_URL=https://your-api.onrender
 
 The generated APK is under `mobile/build/app/outputs/flutter-apk/`. A production app-store release also needs proper signing credentials.
 
-## 4. Deploy the backend and admin
+## 5. Deploy the backend and optional web dashboard
 
 Deploy the backend from `render.yaml` and configure a persistent PostgreSQL database. Set these Render environment variables:
 
@@ -75,7 +81,7 @@ Deploy the backend from `render.yaml` and configure a persistent PostgreSQL data
 - Razorpay keys and webhook secret for UPI
 - Firebase service-account JSON, project ID, Realtime Database URL, and Storage bucket
 
-Firebase Storage is required for product-image uploads on Render; the local filesystem is used only for development. Configure the admin deployment with `NEXT_PUBLIC_API_BASE_URL=https://your-api.onrender.com`.
+Firebase Storage is required for product-image uploads on Render; the local filesystem is used only for development. If deploying the optional web dashboard, set `NEXT_PUBLIC_API_BASE_URL=https://your-api.onrender.com` and allow its origin in backend `CORS_ORIGINS`. The native admin area is already part of the Flutter app.
 
 The OTP implementation is console-only until an SMS provider is integrated; do not expose this setup as a public service. Use Razorpay test credentials until checkout has been verified end to end.
 

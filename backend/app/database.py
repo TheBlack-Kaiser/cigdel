@@ -94,3 +94,5 @@ def init_db() -> None:
                 )
 
     Base.metadata.create_all(bind=engine)
+    with engine.begin() as connection:
+        connection.execute(text("UPDATE products SET type = 'single' WHERE type = 'bar'"))

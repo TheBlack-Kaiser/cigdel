@@ -87,7 +87,6 @@ class FirebaseSyncService {
     if (!_initialized) return null;
     final path = switch (user.role) {
       'customer' => 'users/${user.id}/orders',
-      'worker' => 'workers/${user.id}/orders',
       _ => null,
     };
     if (path == null) return null;

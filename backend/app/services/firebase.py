@@ -74,7 +74,6 @@ def publish_order_update(db: Session, order: Order) -> None:
     event = {
         "order_id": order.id,
         "customer_id": str(order.user_id),
-        "worker_id": str(order.assigned_to_id) if order.assigned_to_id is not None else "",
         "status": order.status,
         "updated_at": datetime.now(timezone.utc).isoformat(),
     }
@@ -86,21 +85,13 @@ def publish_order_update(db: Session, order: Order) -> None:
                 f"users/{order.user_id}/orders/{order.id}",
                 app=app,
             ).set(event)
-            if order.assigned_to_id is not None:
-                firebase_db.reference(
-                    f"workers/{order.assigned_to_id}/orders/{order.id}",
-                    app=app,
-                ).set(event)
         except firebase_exceptions.FirebaseError:
             logger.exception("Could not publish order %s to Firebase Realtime Database", order.id)
     else:
         logger.warning("FIREBASE_DATABASE_URL is missing; realtime order updates are disabled")
 
-    recipients = {order.user_id}
-    if order.assigned_to_id is not None:
-        recipients.add(order.assigned_to_id)
     tokens = db.scalars(
-        select(DeviceToken.token).where(DeviceToken.user_id.in_(recipients))
+        select(DeviceToken.token).where(DeviceToken.user_id == order.user_id)
     ).all()
     for token in tokens:
         try:
@@ -223,3 +214,39 @@ def load_product_image(storage_key: str) -> tuple[bytes, str]:
         logger.exception("Could not retrieve product image object %s", object_name)
         raise RuntimeError("Product image retrieval failed") from exc
     return content, blob.content_type or "application/octet-stream"
+
+
+def delete_product_image(storage_key: str | None) -> None:
+    if not storage_key:
+        return
+    if storage_key.startswith("firebase:"):
+        app = _get_firebase_app()
+        bucket_name = os.getenv("FIREBASE_STORAGE_BUCKET")
+        if app is None or not bucket_name:
+            raise RuntimeError("Firebase Storage is not configured for this product image")
+        from firebase_admin import exceptions as firebase_exceptions
+        from firebase_admin import storage
+
+        object_name = storage_key.removeprefix("firebase:")
+        try:
+            storage.bucket(bucket_name, app=app).blob(object_name).delete()
+        except firebase_exceptions.FirebaseError as exc:
+            logger.exception("Could not delete product image object %s", object_name)
+            raise RuntimeError("Product image deletion failed") from exc
+        return
+
+    upload_dir = Path(
+        os.getenv(
+            "LOCAL_UPLOAD_DIR",
+            str(Path(__file__).resolve().parents[2] / "uploads"),
+        )
+    ).resolve()
+    product_dir = (upload_dir / "products").resolve()
+    image_path = (product_dir / storage_key).resolve()
+    if image_path.parent != product_dir:
+        raise RuntimeError("Invalid product image storage key")
+    try:
+        image_path.unlink(missing_ok=True)
+    except OSError as exc:
+        logger.exception("Could not delete local product image %s", image_path)
+        raise RuntimeError("Product image deletion failed") from exc

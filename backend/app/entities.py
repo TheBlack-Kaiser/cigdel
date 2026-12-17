@@ -13,7 +13,7 @@ def utc_now() -> datetime:
 class User(Base):
     __tablename__ = "users"
     __table_args__ = (
-        CheckConstraint("role IN ('customer', 'worker', 'admin')", name="ck_users_role"),
+        CheckConstraint("role IN ('customer', 'admin')", name="ck_users_role"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -61,7 +61,7 @@ class AppSetting(Base):
 class Product(Base):
     __tablename__ = "products"
     __table_args__ = (
-        CheckConstraint("type IN ('box', 'single', 'bar')", name="ck_products_type"),
+        CheckConstraint("type IN ('box', 'single')", name="ck_products_type"),
         CheckConstraint("price_cents >= 0", name="ck_products_price"),
         CheckConstraint("stock_qty >= 0", name="ck_products_stock"),
     )

@@ -1,14 +1,14 @@
 # Chocolate Delivery
 
-Cross-platform chocolate ordering and delivery for customers, delivery workers, and administrators.
+Cross-platform chocolate ordering and delivery for customers and an administrator.
 
 ## Components
 
-- **Mobile:** Flutter Android/iOS app in [`mobile/`](./mobile/)
+- **Mobile:** Flutter Android/iOS customer app with a role-gated native admin area in [`mobile/`](./mobile/)
 - **Backend:** FastAPI with SQLite locally and PostgreSQL on Render in [`backend/`](./backend/)
-- **Admin:** Next.js dashboard in [`admin/`](./admin/)
+- **Optional desktop admin:** Next.js dashboard in [`admin/`](./admin/)
 
-The first backend startup deactivates any existing catalog items and creates draft entries for **Toblerone** and **Dairy Milk Silk**. Existing order history is preserved. The new products' price and stock start at zero, so they are not orderable until an administrator configures them. Admins can upload JPEG, PNG, or WebP product photos (up to 5 MB) from the inventory screen. Product image files are stored locally during development; Render requires Firebase Storage configuration for durable image uploads.
+The first backend startup deactivates any existing catalog items and creates **Single** and **Box** draft variants for **Toblerone** and **Dairy Milk Silk**. Existing order history is preserved. New variants start with zero price and stock, so they are not orderable until an administrator configures them. Customers choose a brand, select an available size, and add it to their cart. Admins can upload JPEG, PNG, or WebP product photos (up to 5 MB) from inventory. Product image files are stored locally during development; Render requires Firebase Storage configuration for durable image uploads.
 
 ## Run locally
 
@@ -29,7 +29,7 @@ uvicorn app.main:app --reload
 
 The API is at <http://localhost:8000>; interactive docs are at <http://localhost:8000/docs>. Development OTPs are printed to the backend console. This is not an SMS provider and should not be used for a public launch.
 
-### Admin dashboard
+### Optional desktop dashboard
 
 ```bash
 cd admin
@@ -38,7 +38,7 @@ cp .env.example .env.local
 npm run dev
 ```
 
-Open <http://localhost:3000>. Set `NEXT_PUBLIC_API_BASE_URL=http://localhost:8000` in `admin/.env.local`; set the matching origin in backend `CORS_ORIGINS`.
+Open <http://localhost:3000>. Set `NEXT_PUBLIC_API_BASE_URL=http://localhost:8000` in `admin/.env.local`; set the matching origin in backend `CORS_ORIGINS`. The same Orders and Inventory functions are available in the Flutter app after the configured admin phone signs in.
 
 ### Flutter app
 
@@ -60,11 +60,10 @@ Use a persistent PostgreSQL database and configure the backend service with:
 - `CORS_ORIGINS` — comma-separated admin dashboard origins
 - `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET` — Razorpay credentials; use test credentials until launch
 - `FIREBASE_SERVICE_ACCOUNT_JSON`, `FIREBASE_PROJECT_ID`, `FIREBASE_DATABASE_URL`, `FIREBASE_STORAGE_BUCKET` — needed for realtime updates, push notifications, and persistent uploads
-- `WORKER_EARNING_CENTS` — configured worker earning per completed delivery
 
-The current OTP adapter is console-only; configure a real SMS provider before public use. Admin and delivery OTPs appear in backend logs while this development adapter is enabled. Never commit secrets, Firebase service-account JSON, or uploaded customer data.
+The current OTP adapter is console-only; configure a real SMS provider before public use. Login and delivery OTPs appear in backend logs while this development adapter is enabled. The admin personally completes deliveries by verifying the customer's delivery OTP. Worker accounts and workflows are disabled; legacy worker records are deactivated at startup. Products referenced by past orders cannot be permanently removed and should be hidden instead. Never commit secrets, Firebase service-account JSON, or uploaded customer data.
 
-Deploy the dashboard separately with `NEXT_PUBLIC_API_BASE_URL` set to the Render API URL. Configure that dashboard origin in backend `CORS_ORIGINS`. Full setup and build notes are in [`SETUP_GUIDE.md`](./SETUP_GUIDE.md).
+The native admin area is included in the mobile app and opens only for an admin role. The optional desktop dashboard must be deployed separately with `NEXT_PUBLIC_API_BASE_URL` set to the Render API URL; configure its origin in backend `CORS_ORIGINS`. Full setup and build notes are in [`SETUP_GUIDE.md`](./SETUP_GUIDE.md).
 
 ## Validation
 

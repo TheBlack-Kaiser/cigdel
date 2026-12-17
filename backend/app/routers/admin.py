@@ -1,7 +1,7 @@
 import csv
 import io
 from collections import defaultdict
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Response
@@ -10,157 +10,97 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.database import get_db
 from app.entities import Order, User
-from app.models import OrderOut, Role, UserOut, WorkerAssignment, WorkerCreate, WorkerUpdate
+from app.models import DeliveryOtpVerify, OrderOut
 from app.security import require_roles
 from app.services.firebase import publish_order_update
+from app.services.otp import generate_otp, hash_otp, otp_matches, send_otp_sms
 
 router = APIRouter()
 
 
-@router.get("/users", response_model=list[UserOut])
-def list_users(
-    role: Role = "customer",
-    _: User = Depends(require_roles("admin")),
-    db: Session = Depends(get_db),
-):
-    return db.scalars(select(User).where(User.role == role).order_by(User.created_at.desc())).all()
-
-
-@router.get("/workers")
-def list_workers(
-    _: User = Depends(require_roles("admin")),
-    db: Session = Depends(get_db),
-):
-    workers = db.scalars(select(User).where(User.role == "worker").order_by(User.name)).all()
-    result = []
-    for worker in workers:
-        completed = db.scalar(
-            select(func.count(Order.id)).where(
-                Order.assigned_to_id == worker.id,
-                Order.status == "delivered",
-            )
-        )
-        earnings = db.scalar(
-            select(func.coalesce(func.sum(Order.worker_earning_cents), 0)).where(
-                Order.assigned_to_id == worker.id,
-                Order.status == "delivered",
-            )
-        )
-        result.append(
-            {
-                "id": worker.id,
-                "phone": worker.phone,
-                "name": worker.name,
-                "active": worker.active,
-                "completed_deliveries": completed or 0,
-                "earnings_cents": earnings or 0,
-            }
-        )
-    return result
-
-
-@router.post("/workers")
-def create_worker(
-    payload: WorkerCreate,
-    _: User = Depends(require_roles("admin")),
-    db: Session = Depends(get_db),
-):
-    worker = db.scalar(select(User).where(User.phone == payload.phone))
-    if worker is None:
-        worker = User(phone=payload.phone, name=payload.name, role="worker")
-        db.add(worker)
-    elif worker.role == "admin":
-        raise HTTPException(status_code=409, detail="An admin account cannot be changed to a worker")
-    else:
-        worker.role = "worker"
-        worker.name = payload.name
-        worker.active = True
-    db.commit()
-    db.refresh(worker)
-    return {
-        "id": worker.id,
-        "phone": worker.phone,
-        "name": worker.name,
-        "role": worker.role,
-        "active": worker.active,
-    }
-
-
-@router.patch("/workers/{worker_id}")
-def update_worker(
-    worker_id: int,
-    payload: WorkerUpdate,
-    _: User = Depends(require_roles("admin")),
-    db: Session = Depends(get_db),
-):
-    worker = db.get(User, worker_id)
-    if worker is None or worker.role != "worker":
-        raise HTTPException(status_code=404, detail="Worker not found")
-    worker.active = payload.active
-    db.commit()
-    return {"id": worker.id, "active": worker.active}
+def _as_utc(value: datetime) -> datetime:
+    if value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc)
 
 
 @router.get("/orders", response_model=list[OrderOut])
-def list_all_orders(
-    status: str | None = None,
+def list_open_orders(
     _: User = Depends(require_roles("admin")),
     db: Session = Depends(get_db),
 ):
     query = select(Order).options(selectinload(Order.items)).order_by(Order.created_at.desc())
-    if status:
-        query = query.where(Order.status == status)
+    query = query.where(
+        (Order.status.in_(("paid", "preparing", "out_for_delivery")))
+        | ((Order.status == "pending") & (Order.payment_mode == "cod"))
+    )
     return db.scalars(query).all()
 
 
-@router.post("/orders/{order_id}/assign", response_model=OrderOut)
-def assign_order(
+@router.post("/orders/{order_id}/delivery-otp")
+def start_admin_delivery(
     order_id: int,
-    payload: WorkerAssignment,
     _: User = Depends(require_roles("admin")),
     db: Session = Depends(get_db),
 ):
-    order = db.scalar(select(Order).where(Order.id == order_id).with_for_update())
-    worker = db.get(User, payload.worker_id)
+    order = db.scalar(
+        select(Order)
+        .options(selectinload(Order.customer))
+        .where(Order.id == order_id)
+        .with_for_update()
+    )
     if order is None:
         raise HTTPException(status_code=404, detail="Order not found")
-    if worker is None or worker.role != "worker" or not worker.active:
-        raise HTTPException(status_code=404, detail="Active worker not found")
-    if order.status not in {"pending", "paid"}:
-        raise HTTPException(status_code=409, detail="Only queued orders can be assigned")
-    order.assigned_to_id = worker.id
+    ready_for_delivery = order.status in {"paid", "preparing", "out_for_delivery"} or (
+        order.status == "pending" and order.payment_mode == "cod"
+    )
+    if not ready_for_delivery:
+        raise HTTPException(
+            status_code=409,
+            detail="UPI payment must be confirmed before delivery",
+        )
+
+    if order.status != "out_for_delivery":
+        order.status = "out_for_delivery"
+    otp = generate_otp()
+    order.delivery_otp_hash = hash_otp(order.customer.phone, otp)
+    order.delivery_otp_expires_at = datetime.now(timezone.utc) + timedelta(minutes=10)
     db.commit()
     db.refresh(order)
     publish_order_update(db, order)
-    return order
+    send_otp_sms(order.customer.phone, otp)
+    return {"message": "Delivery OTP sent"}
 
 
-@router.post("/orders/{order_id}/auto-assign", response_model=OrderOut)
-def auto_assign_order(
+@router.post("/orders/{order_id}/complete", response_model=OrderOut)
+def complete_admin_delivery(
     order_id: int,
+    payload: DeliveryOtpVerify,
     _: User = Depends(require_roles("admin")),
     db: Session = Depends(get_db),
 ):
-    order = db.scalar(select(Order).where(Order.id == order_id).with_for_update())
+    order = db.scalar(
+        select(Order)
+        .options(selectinload(Order.items))
+        .where(Order.id == order_id)
+        .with_for_update()
+    )
     if order is None:
         raise HTTPException(status_code=404, detail="Order not found")
-    if order.status not in {"pending", "paid"}:
-        raise HTTPException(status_code=409, detail="Only queued orders can be assigned")
-    active_work = (
-        select(Order.assigned_to_id, func.count(Order.id).label("active_count"))
-        .where(Order.status.in_(("preparing", "out_for_delivery")))
-        .group_by(Order.assigned_to_id)
-        .subquery()
-    )
-    worker = db.scalar(
-        select(User)
-        .outerjoin(active_work, User.id == active_work.c.assigned_to_id)
-        .where(User.role == "worker", User.active.is_(True))
-        .order_by(func.coalesce(active_work.c.active_count, 0), User.id)
-    )
-    if worker is None:
-        raise HTTPException(status_code=409, detail="No active workers are available")
-    order.assigned_to_id = worker.id
+    if order.status != "out_for_delivery":
+        raise HTTPException(status_code=409, detail="Order is not out for delivery")
+    if (
+        not order.delivery_otp_hash
+        or not order.delivery_otp_expires_at
+        or _as_utc(order.delivery_otp_expires_at) < datetime.now(timezone.utc)
+        or not otp_matches(order.customer.phone, payload.otp, order.delivery_otp_hash)
+    ):
+        raise HTTPException(status_code=400, detail="Invalid or expired delivery OTP")
+    order.status = "delivered"
+    order.delivered_at = datetime.now(timezone.utc)
+    order.worker_earning_cents = 0
+    order.delivery_otp_hash = None
+    order.delivery_otp_expires_at = None
     db.commit()
     db.refresh(order)
     publish_order_update(db, order)

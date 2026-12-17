@@ -3,7 +3,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from app.database import SessionLocal, init_db
 from app.entities import AppSetting, Product, User
@@ -26,33 +26,48 @@ def _seed_admin() -> None:
         db.commit()
 
 
+def _disable_legacy_workers() -> None:
+    with SessionLocal() as db:
+        db.execute(update(User).where(User.role == "worker").values(active=False))
+        db.commit()
+
+
 def _seed_chocolate_catalog() -> None:
-    setting_key = "chocolate_catalog_initialized"
+    initial_setting = "chocolate_catalog_initialized"
+    variants_setting = "chocolate_catalog_variants_v2"
     products = (
+        ("Toblerone", "single"),
         ("Toblerone", "box"),
-        ("Dairy Milk Silk", "bar"),
+        ("Dairy Milk Silk", "single"),
+        ("Dairy Milk Silk", "box"),
     )
     with SessionLocal() as db:
-        if db.get(AppSetting, setting_key) is not None:
-            return
-        existing = db.scalars(select(Product)).all()
-        for product in existing:
-            product.active = False
-        for name, product_type in products:
-            product = db.scalar(select(Product).where(Product.brand == name).limit(1))
-            if product is None:
-                product = Product(
-                    brand=name,
-                    type=product_type,
-                    price_cents=0,
-                    stock_qty=0,
+        needs_initial_migration = db.get(AppSetting, initial_setting) is None
+        if needs_initial_migration:
+            for product in db.scalars(select(Product)).all():
+                product.active = False
+            db.add(AppSetting(key=initial_setting, value="initialized"))
+
+        if db.get(AppSetting, variants_setting) is None:
+            for name, product_type in products:
+                product = db.scalar(
+                    select(Product).where(
+                        Product.brand == name,
+                        Product.type == product_type,
+                    )
                 )
-                db.add(product)
-            else:
-                product.active = True
-                if product.type == "single":
-                    product.type = "bar"
-        db.add(AppSetting(key=setting_key, value="initialized"))
+                if product is None:
+                    db.add(
+                        Product(
+                            brand=name,
+                            type=product_type,
+                            price_cents=0,
+                            stock_qty=0,
+                        )
+                    )
+                elif needs_initial_migration:
+                    product.active = True
+            db.add(AppSetting(key=variants_setting, value="initialized"))
         db.commit()
 
 
@@ -60,6 +75,7 @@ def _seed_chocolate_catalog() -> None:
 async def lifespan(_: FastAPI):
     validate_production_secrets()
     init_db()
+    _disable_legacy_workers()
     _seed_admin()
     _seed_chocolate_catalog()
     yield

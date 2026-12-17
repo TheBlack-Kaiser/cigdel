@@ -177,63 +177,58 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
     if (products.isEmpty) {
       return const Center(child: Text('No products are in stock right now.'));
     }
+    final productsByBrand = <String, List<Product>>{};
+    for (final product in products) {
+      productsByBrand.putIfAbsent(product.brand, () => []).add(product);
+    }
+    final brands = productsByBrand.keys.toList()..sort();
+    final cartSummary = products
+        .where((product) => (cart[product.id] ?? 0) > 0)
+        .map((product) =>
+            '${product.brand} (${_sizeLabel(product.type)}) ×${cart[product.id]}')
+        .join(' · ');
+
     return RefreshIndicator(
       onRefresh: _load,
       child: ListView(
         padding: const EdgeInsets.all(12),
         children: [
-          for (final product in products)
+          if (cartSummary.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(4, 4, 4, 12),
+              child: Text('Cart: $cartSummary'),
+            ),
+          for (final brand in brands)
             Card(
               child: ListTile(
-                leading: product.imageUrl == null
+                leading: productsByBrand[brand]!.first.imageUrl == null
                     ? const Icon(Icons.cookie_outlined, size: 40)
                     : Image.network(
-                        product.imageUrl!.startsWith('http')
-                            ? product.imageUrl!
-                            : '$baseUrl${product.imageUrl}',
+                        productsByBrand[brand]!
+                                .first
+                                .imageUrl!
+                                .startsWith('http')
+                            ? productsByBrand[brand]!.first.imageUrl!
+                            : '$baseUrl${productsByBrand[brand]!.first.imageUrl}',
                         width: 52,
                         height: 52,
                         fit: BoxFit.cover,
                         errorBuilder: (_, __, ___) =>
                             const Icon(Icons.cookie_outlined, size: 40),
                       ),
-                title: Text(product.brand),
+                title: Text(brand),
                 subtitle: Text(
-                  '${product.type == 'box' ? 'Box' : 'Bar'} · '
-                  '₹${(product.priceCents / 100).toStringAsFixed(2)} · '
-                  '${product.stockQty} available',
-                ),
-                trailing: SizedBox(
-                  width: 122,
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.end,
-                    children: [
-                      IconButton(
-                        onPressed: (cart[product.id] ?? 0) == 0
-                            ? null
-                            : () => setState(() {
-                                  final next = (cart[product.id] ?? 0) - 1;
-                                  if (next == 0) {
-                                    cart.remove(product.id);
-                                  } else {
-                                    cart[product.id] = next;
-                                  }
-                                }),
-                        icon: const Icon(Icons.remove_circle_outline),
-                      ),
-                      Text('${cart[product.id] ?? 0}'),
-                      IconButton(
-                        onPressed: (cart[product.id] ?? 0) >= product.stockQty
-                            ? null
-                            : () => setState(
-                                  () => cart[product.id] =
-                                      (cart[product.id] ?? 0) + 1,
-                                ),
-                        icon: const Icon(Icons.add_circle_outline),
-                      ),
-                    ],
-                  ),
-                ),
+                    '${productsByBrand[brand]!.length} size option(s) · Tap to choose'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () async {
+                  final selection =
+                      await _selectVariant(productsByBrand[brand]!);
+                  if (selection == null || !mounted) return;
+                  setState(() {
+                    cart[selection.product.id] =
+                        (cart[selection.product.id] ?? 0) + selection.quantity;
+                  });
+                },
               ),
             ),
           const SizedBox(height: 90),
@@ -241,6 +236,91 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
       ),
     );
   }
+
+  Future<({Product product, int quantity})?> _selectVariant(
+    List<Product> variants,
+  ) {
+    var selected = variants.first;
+    var quantity = 1;
+    return showModalBottomSheet<({Product product, int quantity})>(
+      context: context,
+      isScrollControlled: true,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setSheetState) {
+          final available = selected.stockQty - (cart[selected.id] ?? 0);
+          if (quantity > available && available > 0) quantity = available;
+          return Padding(
+            padding: EdgeInsets.fromLTRB(
+              20,
+              20,
+              20,
+              MediaQuery.viewInsetsOf(context).bottom + 20,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(variants.first.brand,
+                    style: Theme.of(context).textTheme.titleLarge),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<Product>(
+                  value: selected,
+                  decoration: const InputDecoration(labelText: 'Choose size'),
+                  items: variants
+                      .map((product) => DropdownMenuItem(
+                            value: product,
+                            child: Text(_sizeLabel(product.type)),
+                          ))
+                      .toList(),
+                  onChanged: (product) {
+                    if (product == null) return;
+                    setSheetState(() {
+                      selected = product;
+                      quantity = 1;
+                    });
+                  },
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  '₹${(selected.priceCents / 100).toStringAsFixed(2)} · '
+                  '$available available',
+                ),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    IconButton(
+                      onPressed: quantity <= 1
+                          ? null
+                          : () => setSheetState(() => quantity--),
+                      icon: const Icon(Icons.remove_circle_outline),
+                    ),
+                    Text('$quantity'),
+                    IconButton(
+                      onPressed: quantity >= available
+                          ? null
+                          : () => setSheetState(() => quantity++),
+                      icon: const Icon(Icons.add_circle_outline),
+                    ),
+                  ],
+                ),
+                FilledButton(
+                  onPressed: available < 1
+                      ? null
+                      : () => Navigator.pop(
+                            context,
+                            (product: selected, quantity: quantity),
+                          ),
+                  child: const Text('Add to cart'),
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  String _sizeLabel(String type) => type == 'box' ? 'Box' : 'Single';
 
   Widget _orderHistory() {
     if (loading && orders.isEmpty) {

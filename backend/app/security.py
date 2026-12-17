@@ -48,6 +48,11 @@ def get_current_user(
     user = db.get(User, user_id)
     if user is None or not user.active:
         raise unauthorized
+    if user.role not in {"customer", "admin"}:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="This account role is no longer supported",
+        )
     return user
 
 
@@ -70,9 +75,3 @@ def validate_production_secrets() -> None:
             raise RuntimeError("Set DATABASE_URL to a persistent PostgreSQL database on Render")
         if not os.getenv("ADMIN_PHONE"):
             raise RuntimeError("Set ADMIN_PHONE to provision the administrator account on Render")
-    try:
-        worker_earning_cents = int(os.getenv("WORKER_EARNING_CENTS", "0"))
-    except ValueError as error:
-        raise RuntimeError("WORKER_EARNING_CENTS must be a non-negative integer") from error
-    if worker_earning_cents < 0:
-        raise RuntimeError("WORKER_EARNING_CENTS must be a non-negative integer")

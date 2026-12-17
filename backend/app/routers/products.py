@@ -7,10 +7,14 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.entities import Product, User
+from app.entities import OrderItem, Product, User
 from app.models import ProductCreate, ProductOut, ProductUpdate
 from app.security import get_current_user, require_roles
-from app.services.firebase import load_product_image, save_product_image
+from app.services.firebase import (
+    delete_product_image,
+    load_product_image,
+    save_product_image,
+)
 
 router = APIRouter()
 
@@ -84,7 +88,19 @@ def delete_product(
     product = db.get(Product, product_id)
     if product is None:
         raise HTTPException(status_code=404, detail="Product not found")
-    product.active = False
+    has_order_history = db.scalar(
+        select(OrderItem.id).where(OrderItem.product_id == product_id).limit(1)
+    )
+    if has_order_history is not None:
+        raise HTTPException(
+            status_code=409,
+            detail="This product appears in order history; hide it instead.",
+        )
+    try:
+        delete_product_image(product.image_storage_key)
+    except RuntimeError as error:
+        raise HTTPException(status_code=503, detail=str(error)) from error
+    db.delete(product)
     db.commit()
 
 

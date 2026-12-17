@@ -25,10 +25,11 @@ class User {
 class Product {
   final int id;
   final String brand;
-  final String type; // bar or box
+  final String type;
   final int priceCents;
   final int stockQty;
   final String? imageUrl;
+  final bool active;
 
   Product(
       {required this.id,
@@ -36,7 +37,8 @@ class Product {
       required this.type,
       required this.priceCents,
       required this.stockQty,
-      this.imageUrl});
+      this.imageUrl,
+      this.active = true});
 
   factory Product.fromJson(Map<String, dynamic> json) => Product(
         id: json['id'],
@@ -45,6 +47,7 @@ class Product {
         priceCents: json['price_cents'],
         stockQty: json['stock_qty'],
         imageUrl: json['image_url'],
+        active: json['active'] ?? true,
       );
 }
 

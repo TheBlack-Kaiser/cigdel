@@ -77,8 +77,6 @@ def list_orders(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    if user.role == "worker":
-        raise HTTPException(status_code=403, detail="Workers should use the delivery queue")
     query = select(Order).options(selectinload(Order.items)).order_by(Order.created_at.desc())
     if user.role == "customer":
         query = query.where(Order.user_id == user.id)
@@ -98,8 +96,6 @@ def get_order(
         raise HTTPException(status_code=404, detail="Order not found")
     if user.role == "customer" and order.user_id != user.id:
         raise HTTPException(status_code=404, detail="Order not found")
-    if user.role == "worker" and order.assigned_to_id != user.id:
-        raise HTTPException(status_code=403, detail="Order is not assigned to this worker")
     return order
 
 

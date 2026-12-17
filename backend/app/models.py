@@ -4,7 +4,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 
-Role = Literal["customer", "worker", "admin"]
+Role = Literal["customer", "admin"]
 
 
 class UserCreate(BaseModel):
@@ -42,7 +42,7 @@ class DeviceTokenRegistration(BaseModel):
 
 class ProductCreate(BaseModel):
     brand: str = Field(min_length=1, max_length=120)
-    type: Literal["bar", "box"]
+    type: Literal["single", "box"]
     price_cents: int = Field(ge=0)
     stock_qty: int = Field(ge=0, default=0)
     image_url: str | None = None
@@ -50,7 +50,7 @@ class ProductCreate(BaseModel):
 
 class ProductUpdate(BaseModel):
     brand: str | None = Field(default=None, min_length=1, max_length=120)
-    type: Literal["bar", "box"] | None = None
+    type: Literal["single", "box"] | None = None
     price_cents: int | None = Field(default=None, ge=0)
     stock_qty: int | None = Field(default=None, ge=0)
     image_url: str | None = None
@@ -107,24 +107,7 @@ class OrderOut(BaseModel):
     items: list[OrderItemOut]
 
 
-class WorkerCreate(BaseModel):
-    phone: str = Field(min_length=8, max_length=32, pattern=r"^\+?[1-9]\d{7,14}$")
-    name: str = Field(min_length=1, max_length=120)
-
-
-class WorkerUpdate(BaseModel):
-    active: bool
-
-
-class WorkerAssignment(BaseModel):
-    worker_id: int
-
-
-class DeliveryStatusUpdate(BaseModel):
-    status: Literal["preparing", "out_for_delivery"]
-
-
-class DeliveryProof(BaseModel):
+class DeliveryOtpVerify(BaseModel):
     otp: str = Field(min_length=6, max_length=6, pattern=r"^\d{6}$")
 
 

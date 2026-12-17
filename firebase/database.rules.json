@@ -9,16 +9,9 @@
         }
       }
     },
-    "workers": {
-      "$uid": {
-        "orders": {
-          ".read": "auth != null && auth.uid === $uid && auth.token.role === 'worker'"
-        }
-      }
-    },
     "orders": {
       "$orderId": {
-        ".read": "auth != null && (data.child('customer_id').val() === auth.uid || data.child('worker_id').val() === auth.uid || auth.token.role === 'admin')"
+        ".read": "auth != null && (data.child('customer_id').val() === auth.uid || auth.token.role === 'admin')"
       }
     }
   }

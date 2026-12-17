@@ -18,9 +18,11 @@ flutter build apk --release --dart-define=API_BASE_URL=https://your-api.onrender
 
 ## Features
 
-- Phone OTP sign-in and customer ordering
-- Chocolate catalog, cart, delivery address, UPI QR and cash on delivery
+- Phone OTP sign-in with customer/admin role routing
+- Customer shop groups products by brand and lets customers choose Single or Box
+- Cart, delivery address, UPI QR and cash on delivery
 - Order history, status updates, realtime refresh, and push notification hooks
-- Worker queue, delivery OTP, proof photo, history, and earnings
+- Native admin Orders and Inventory pages, including product image upload
+- Admin delivery completion verified by customer OTP; worker workflows are disabled
 
-The starter catalog contains Toblerone and Dairy Milk Silk drafts. An administrator must set price and stock and upload authorized product photos before the items become available.
+The starter catalog contains Single and Box drafts for Toblerone and Dairy Milk Silk. An administrator must set price and stock before variants become available. Product photos may be uploaded by an admin.
