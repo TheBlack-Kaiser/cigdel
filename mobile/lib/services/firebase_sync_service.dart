@@ -45,6 +45,17 @@ class FirebaseSyncService {
   static bool _initialized = false;
   static StreamSubscription<String>? _tokenRefreshSubscription;
 
+  static Future<void> initializeForPhoneAuth() async {
+    if (Firebase.apps.isNotEmpty) return;
+    final options = _firebaseOptions();
+    if (options == null) {
+      throw const ApiException(
+        'Firebase is not configured in this build. Add the Firebase app settings and rebuild.',
+      );
+    }
+    await Firebase.initializeApp(options: options);
+  }
+
   static Future<bool> initialize(ApiService api) async {
     final options = _firebaseOptions();
     final customToken = api.firebaseCustomToken;
@@ -52,11 +63,13 @@ class FirebaseSyncService {
     if (Firebase.apps.isEmpty) {
       await Firebase.initializeApp(options: options);
     }
-    if (firebase_auth.FirebaseAuth.instance.currentUser == null) {
-      if (customToken == null) return false;
+    final backendUid = api.user?.id.toString();
+    final currentUid = firebase_auth.FirebaseAuth.instance.currentUser?.uid;
+    if (customToken != null && currentUid != backendUid) {
       await firebase_auth.FirebaseAuth.instance
           .signInWithCustomToken(customToken);
     }
+    if (firebase_auth.FirebaseAuth.instance.currentUser == null) return false;
     FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
     await FirebaseMessaging.instance.requestPermission();
     final deviceToken = await FirebaseMessaging.instance.getToken();

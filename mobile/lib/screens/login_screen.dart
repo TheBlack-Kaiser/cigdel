@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:firebase_auth/firebase_auth.dart' as firebase_auth;
 import 'package:provider/provider.dart';
 
 import '../services/api_service.dart';
+import '../services/firebase_sync_service.dart';
 import 'admin_home_screen.dart';
 import 'customer_home_screen.dart';
 
@@ -18,6 +20,8 @@ class _LoginScreenState extends State<LoginScreen> {
   final otpCtrl = TextEditingController();
   bool otpSent = false;
   bool busy = false;
+  bool _finishingLogin = false;
+  String? _verificationId;
   String? message;
 
   @override
@@ -40,44 +44,122 @@ class _LoginScreenState extends State<LoginScreen> {
       message = null;
     });
     try {
-      await context
-          .read<ApiService>()
-          .sendOtp(_phoneNumber, nameCtrl.text.trim());
-      if (mounted) setState(() => otpSent = true);
+      await FirebaseSyncService.initializeForPhoneAuth();
+      await firebase_auth.FirebaseAuth.instance.verifyPhoneNumber(
+        phoneNumber: _phoneNumber,
+        timeout: const Duration(seconds: 60),
+        verificationCompleted: _completeWithCredential,
+        verificationFailed: (error) {
+          if (!mounted) return;
+          setState(() {
+            busy = false;
+            message = _phoneAuthError(error);
+          });
+        },
+        codeSent: (verificationId, _) {
+          if (!mounted) return;
+          setState(() {
+            _verificationId = verificationId;
+            otpSent = true;
+            busy = _finishingLogin;
+          });
+        },
+        codeAutoRetrievalTimeout: (verificationId) {
+          _verificationId = verificationId;
+        },
+      );
     } on ApiException catch (error) {
-      if (mounted) setState(() => message = error.message);
-    } finally {
-      if (mounted) setState(() => busy = false);
+      if (mounted) {
+        setState(() {
+          message = error.message;
+          busy = false;
+        });
+      }
+    } on firebase_auth.FirebaseAuthException catch (error) {
+      if (mounted) {
+        setState(() {
+          message = _phoneAuthError(error);
+          busy = false;
+        });
+      }
     }
   }
 
   Future<void> _verifyOtp() async {
-    setState(() {
-      busy = true;
-      message = null;
-    });
+    final verificationId = _verificationId;
+    if (verificationId == null) {
+      setState(() => message = 'Request a new verification code.');
+      return;
+    }
+    final credential = firebase_auth.PhoneAuthProvider.credential(
+      verificationId: verificationId,
+      smsCode: otpCtrl.text.trim(),
+    );
+    await _completeWithCredential(credential);
+  }
+
+  Future<void> _completeWithCredential(
+    firebase_auth.PhoneAuthCredential credential,
+  ) async {
+    if (_finishingLogin) return;
+    _finishingLogin = true;
+    if (mounted) {
+      setState(() {
+        busy = true;
+        message = null;
+      });
+    }
     try {
-      final api = context.read<ApiService>();
-      final user = await api.verifyOtp(_phoneNumber, otpCtrl.text.trim());
-      if (!mounted) return;
-      final Widget destination;
-      if (user.role == 'admin') {
-        destination = const AdminHomeScreen();
-      } else if (user.role == 'customer') {
-        destination = const CustomerHomeScreen();
-      } else {
-        await api.logout();
-        setState(() => message = 'This account is no longer supported.');
-        return;
-      }
-      Navigator.of(context).pushReplacement(
-        MaterialPageRoute<void>(builder: (_) => destination),
-      );
+      await firebase_auth.FirebaseAuth.instance
+          .signInWithCredential(credential);
+      await _finishLogin();
+    } on firebase_auth.FirebaseAuthException catch (error) {
+      if (mounted) setState(() => message = _phoneAuthError(error));
     } on ApiException catch (error) {
+      await firebase_auth.FirebaseAuth.instance.signOut();
       if (mounted) setState(() => message = error.message);
     } finally {
+      _finishingLogin = false;
       if (mounted) setState(() => busy = false);
     }
+  }
+
+  Future<void> _finishLogin() async {
+    final api = context.read<ApiService>();
+    final firebaseUser = firebase_auth.FirebaseAuth.instance.currentUser;
+    final idToken = await firebaseUser?.getIdToken();
+    if (idToken == null) {
+      throw const ApiException('Firebase could not verify this phone number.');
+    }
+    final user = await api.firebaseLogin(idToken, nameCtrl.text.trim());
+    if (!mounted) return;
+    final Widget destination;
+    if (user.role == 'admin') {
+      destination = const AdminHomeScreen();
+    } else if (user.role == 'customer') {
+      destination = const CustomerHomeScreen();
+    } else {
+      await api.logout();
+      await firebase_auth.FirebaseAuth.instance.signOut();
+      setState(() => message = 'This account is no longer supported.');
+      return;
+    }
+    Navigator.of(context).pushReplacement(
+      MaterialPageRoute<void>(builder: (_) => destination),
+    );
+  }
+
+  String _phoneAuthError(firebase_auth.FirebaseAuthException error) {
+    return switch (error.code) {
+      'invalid-phone-number' => 'Enter a valid phone number.',
+      'too-many-requests' => 'Too many attempts. Please try again later.',
+      'quota-exceeded' => 'SMS limit reached. Please try again later.',
+      'operation-not-allowed' =>
+        'Phone sign-in is not enabled for this Firebase project.',
+      'invalid-verification-code' => 'That verification code is incorrect.',
+      'session-expired' => 'That code has expired. Request a new one.',
+      _ => error.message ?? 'Phone verification failed. Please try again.',
+    };
   }
 
   @override
@@ -127,7 +209,13 @@ class _LoginScreenState extends State<LoginScreen> {
               child: Text(busy ? 'Verifying...' : 'Verify OTP'),
             ),
             TextButton(
-              onPressed: busy ? null : () => setState(() => otpSent = false),
+              onPressed: busy
+                  ? null
+                  : () => setState(() {
+                        otpSent = false;
+                        _verificationId = null;
+                        otpCtrl.clear();
+                      }),
               child: const Text('Use a different phone number'),
             ),
           ],

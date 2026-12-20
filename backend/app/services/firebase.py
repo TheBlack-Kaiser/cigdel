@@ -16,6 +16,14 @@ _firebase_app = None
 _firebase_lock = Lock()
 
 
+class FirebaseAdminUnavailable(Exception):
+    pass
+
+
+class InvalidFirebaseIdToken(Exception):
+    pass
+
+
 def _get_firebase_app():
     global _firebase_app
     credentials_json = os.getenv("FIREBASE_SERVICE_ACCOUNT_JSON")
@@ -45,6 +53,31 @@ def _get_firebase_app():
                 options or None,
             )
     return _firebase_app
+
+
+def verify_firebase_id_token(id_token: str) -> dict:
+    import firebase_admin
+    from firebase_admin import auth
+
+    try:
+        app = _get_firebase_app()
+    except (ValueError, json.JSONDecodeError) as exc:
+        logger.exception("Firebase Admin could not be initialized")
+        raise FirebaseAdminUnavailable from exc
+    if app is None:
+        raise FirebaseAdminUnavailable
+
+    try:
+        return auth.verify_id_token(id_token, app=app, check_revoked=True)
+    except (
+        auth.InvalidIdTokenError,
+        auth.ExpiredIdTokenError,
+        auth.RevokedIdTokenError,
+    ) as exc:
+        raise InvalidFirebaseIdToken from exc
+    except firebase_admin.exceptions.FirebaseError as exc:
+        logger.exception("Firebase ID token verification failed")
+        raise FirebaseAdminUnavailable from exc
 
 
 def create_firebase_custom_token(user_id: int, role: str) -> str | None:

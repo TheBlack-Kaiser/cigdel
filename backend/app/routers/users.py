@@ -1,4 +1,6 @@
 from datetime import datetime, timedelta, timezone
+import os
+import re
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
@@ -6,9 +8,14 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.entities import OtpChallenge, User
-from app.models import AuthResponse, OTPVerify, UserCreate, UserOut
+from app.models import AuthResponse, FirebaseAuthRequest, OTPVerify, UserCreate, UserOut
 from app.security import create_access_token, get_current_user
-from app.services.firebase import create_firebase_custom_token
+from app.services.firebase import (
+    FirebaseAdminUnavailable,
+    InvalidFirebaseIdToken,
+    create_firebase_custom_token,
+    verify_firebase_id_token,
+)
 from app.services.otp import generate_otp, hash_otp, otp_matches, send_otp_sms
 
 router = APIRouter()
@@ -77,6 +84,43 @@ def verify_otp(payload: OTPVerify, db: Session = Depends(get_db)):
         raise HTTPException(status_code=400, detail="Invalid or expired OTP")
 
     challenge.consumed = True
+    db.commit()
+    return AuthResponse(
+        access_token=create_access_token(user),
+        user=UserOut.model_validate(user),
+        firebase_custom_token=create_firebase_custom_token(user.id, user.role),
+    )
+
+
+@router.post("/firebase-login", response_model=AuthResponse)
+def firebase_login(payload: FirebaseAuthRequest, db: Session = Depends(get_db)):
+    try:
+        claims = verify_firebase_id_token(payload.id_token)
+    except InvalidFirebaseIdToken:
+        raise HTTPException(status_code=401, detail="Invalid or expired Firebase sign-in")
+    except FirebaseAdminUnavailable:
+        raise HTTPException(
+            status_code=503,
+            detail="Firebase sign-in verification is temporarily unavailable",
+        )
+
+    phone = claims.get("phone_number")
+    if not isinstance(phone, str) or not re.fullmatch(r"\+[1-9]\d{7,14}", phone):
+        raise HTTPException(status_code=401, detail="Firebase account has no verified phone number")
+
+    user = db.scalar(select(User).where(User.phone == phone))
+    if user is None:
+        role = "admin" if phone == os.getenv("ADMIN_PHONE") else "customer"
+        user = User(phone=phone, name=payload.name, role=role)
+        db.add(user)
+        db.flush()
+    elif user.role not in {"customer", "admin"}:
+        raise HTTPException(status_code=403, detail="This account role is no longer supported")
+    elif not user.active:
+        raise HTTPException(status_code=403, detail="This account is disabled")
+    elif payload.name and not user.name:
+        user.name = payload.name
+
     db.commit()
     return AuthResponse(
         access_token=create_access_token(user),

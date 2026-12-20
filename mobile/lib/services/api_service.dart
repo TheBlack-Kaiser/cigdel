@@ -144,6 +144,24 @@ class ApiService extends ChangeNotifier {
     return user!;
   }
 
+  Future<User> firebaseLogin(String idToken, String name) async {
+    final response = await _send(() => http.post(
+          Uri.parse('$baseUrl/api/users/firebase-login'),
+          headers: _headers(),
+          body: jsonEncode({'id_token': idToken, 'name': name}),
+        ));
+    _requireSuccess(response);
+    final body = _decode(response.body) as Map<String, dynamic>;
+    final accessToken = body['access_token'] as String;
+    final signedInUser = User.fromJson(body['user'] as Map<String, dynamic>);
+    await _saveSession(accessToken, signedInUser);
+    token = accessToken;
+    firebaseCustomToken = body['firebase_custom_token'] as String?;
+    user = signedInUser;
+    notifyListeners();
+    return user!;
+  }
+
   Future<List<Product>> getProducts() async {
     final response = await _send(() => http.get(
           Uri.parse('$baseUrl/api/products'),

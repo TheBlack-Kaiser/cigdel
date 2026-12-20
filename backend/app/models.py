@@ -17,6 +17,11 @@ class OTPVerify(BaseModel):
     otp: str = Field(min_length=6, max_length=6, pattern=r"^\d{6}$")
 
 
+class FirebaseAuthRequest(BaseModel):
+    id_token: str = Field(min_length=1, max_length=8192)
+    name: str | None = Field(default=None, max_length=120)
+
+
 class UserOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

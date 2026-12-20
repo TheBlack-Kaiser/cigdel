@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show PlatformException;
+import 'package:firebase_core/firebase_core.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
 
 import '../models/user.dart';
 import '../services/api_service.dart';
+import '../services/firebase_sync_service.dart';
 import 'login_screen.dart';
 
 class AdminHomeScreen extends StatefulWidget {
@@ -112,8 +114,20 @@ class _AdminHomeScreenState extends State<AdminHomeScreen> {
   }
 
   Future<void> _logout() async {
+    final api = context.read<ApiService>();
     try {
-      await context.read<ApiService>().logout();
+      await FirebaseSyncService.signOut(api);
+    } on FirebaseException catch (error) {
+      if (mounted) {
+        _showMessage('Could not sign out of Firebase: ${error.message}');
+      }
+    } on ApiException catch (error) {
+      if (mounted) {
+        _showMessage('Could not unregister push token: ${error.message}');
+      }
+    }
+    try {
+      await api.logout();
     } on ApiException catch (error) {
       if (mounted) {
         _showMessage('Could not clear saved session: ${error.message}');

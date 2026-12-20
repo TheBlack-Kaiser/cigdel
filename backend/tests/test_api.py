@@ -5,6 +5,7 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 
 _test_directory = tempfile.TemporaryDirectory(prefix="cigdel-api-")
@@ -57,6 +58,35 @@ class ApiFlowTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200, response.text)
         body = response.json()
         return body["access_token"], body["user"]
+
+    def test_firebase_login_uses_verified_phone_and_assigns_admin_by_config(self):
+        phone = "+919876543213"
+        with patch.object(
+            users_router,
+            "verify_firebase_id_token",
+            return_value={"phone_number": phone},
+        ):
+            response = self.client.post(
+                "/api/users/firebase-login",
+                json={"id_token": "firebase-id-token", "name": "Firebase Customer"},
+            )
+        self.assertEqual(response.status_code, 200, response.text)
+        body = response.json()
+        self.assertEqual(body["user"]["phone"], phone)
+        self.assertEqual(body["user"]["role"], "customer")
+        self.assertIsNone(body["firebase_custom_token"])
+
+        with patch.object(
+            users_router,
+            "verify_firebase_id_token",
+            return_value={"phone_number": "+919876543210"},
+        ):
+            admin_response = self.client.post(
+                "/api/users/firebase-login",
+                json={"id_token": "firebase-admin-token"},
+            )
+        self.assertEqual(admin_response.status_code, 200, admin_response.text)
+        self.assertEqual(admin_response.json()["user"]["role"], "admin")
 
     def test_customer_admin_catalog_and_delivery_flow(self):
         admin_token, admin = self._login("+919876543210")
