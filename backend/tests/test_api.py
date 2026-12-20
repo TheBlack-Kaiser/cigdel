@@ -162,11 +162,19 @@ class ApiFlowTests(unittest.TestCase):
             [],
         )
 
-        blocked_delete = self.client.delete(
+        removed_with_history = self.client.delete(
             f"/api/products/{product['id']}",
             headers=admin_headers,
         )
-        self.assertEqual(blocked_delete.status_code, 409)
+        self.assertEqual(removed_with_history.status_code, 204)
+        hidden_products = self.client.get(
+            "/api/products",
+            headers=admin_headers,
+        ).json()
+        hidden_product = next(
+            item for item in hidden_products if item["id"] == product["id"]
+        )
+        self.assertFalse(hidden_product["active"])
         removable = products[("Dairy Milk Silk", "box")]
         self.assertEqual(
             self.client.delete(
@@ -184,13 +192,22 @@ class ApiFlowTests(unittest.TestCase):
             404,
         )
 
+        upi_product = products[("Toblerone", "box")]
+        self.assertEqual(
+            self.client.patch(
+                f"/api/products/{upi_product['id']}",
+                headers=admin_headers,
+                json={"price_cents": 2400, "stock_qty": 3, "active": True},
+            ).status_code,
+            200,
+        )
         upi_response = self.client.post(
             "/api/orders",
             headers=customer_headers,
             json={
                 "delivery_address": "Hostel A, Room 12",
                 "payment_mode": "upi",
-                "items": [{"product_id": product["id"], "qty": 1}],
+                "items": [{"product_id": upi_product["id"], "qty": 1}],
             },
         )
         self.assertEqual(upi_response.status_code, 201, upi_response.text)

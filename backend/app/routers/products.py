@@ -92,10 +92,9 @@ def delete_product(
         select(OrderItem.id).where(OrderItem.product_id == product_id).limit(1)
     )
     if has_order_history is not None:
-        raise HTTPException(
-            status_code=409,
-            detail="This product appears in order history; hide it instead.",
-        )
+        product.active = False
+        db.commit()
+        return
     try:
         delete_product_image(product.image_storage_key)
     except RuntimeError as error:

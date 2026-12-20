@@ -28,7 +28,13 @@ class _LoginScreenState extends State<LoginScreen> {
     super.dispose();
   }
 
+  String get _phoneNumber => '+91${phoneCtrl.text.trim()}';
+
   Future<void> _sendOtp() async {
+    if (!RegExp(r'^\d{10}$').hasMatch(phoneCtrl.text.trim())) {
+      setState(() => message = 'Enter a 10-digit Indian mobile number.');
+      return;
+    }
     setState(() {
       busy = true;
       message = null;
@@ -36,7 +42,7 @@ class _LoginScreenState extends State<LoginScreen> {
     try {
       await context
           .read<ApiService>()
-          .sendOtp(phoneCtrl.text.trim(), nameCtrl.text.trim());
+          .sendOtp(_phoneNumber, nameCtrl.text.trim());
       if (mounted) setState(() => otpSent = true);
     } on ApiException catch (error) {
       if (mounted) setState(() => message = error.message);
@@ -52,8 +58,7 @@ class _LoginScreenState extends State<LoginScreen> {
     });
     try {
       final api = context.read<ApiService>();
-      final user =
-          await api.verifyOtp(phoneCtrl.text.trim(), otpCtrl.text.trim());
+      final user = await api.verifyOtp(_phoneNumber, otpCtrl.text.trim());
       if (!mounted) return;
       final Widget destination;
       if (user.role == 'admin') {
@@ -61,7 +66,7 @@ class _LoginScreenState extends State<LoginScreen> {
       } else if (user.role == 'customer') {
         destination = const CustomerHomeScreen();
       } else {
-        api.logout();
+        await api.logout();
         setState(() => message = 'This account is no longer supported.');
         return;
       }
@@ -97,8 +102,11 @@ class _LoginScreenState extends State<LoginScreen> {
             TextField(
               controller: phoneCtrl,
               decoration: const InputDecoration(
-                  labelText: 'Phone (include country code)'),
+                labelText: 'Mobile number',
+                prefixText: '+91 ',
+              ),
               keyboardType: TextInputType.phone,
+              maxLength: 10,
             ),
             const SizedBox(height: 20),
             FilledButton(
@@ -106,7 +114,7 @@ class _LoginScreenState extends State<LoginScreen> {
               child: Text(busy ? 'Sending...' : 'Send OTP'),
             ),
           ] else ...[
-            Text('Enter the code sent to ${phoneCtrl.text.trim()}'),
+            Text('Enter the code sent to $_phoneNumber'),
             const SizedBox(height: 12),
             TextField(
               controller: otpCtrl,

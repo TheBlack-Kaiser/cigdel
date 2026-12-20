@@ -26,6 +26,7 @@ export default function AdminPage() {
   const [otp, setOtp] = useState('');
   const [otpSent, setOtpSent] = useState(false);
   const [tab, setTab] = useState('Orders');
+  const [showHiddenProducts, setShowHiddenProducts] = useState(false);
   const [products, setProducts] = useState([]);
   const [orders, setOrders] = useState([]);
   const [notice, setNotice] = useState('');
@@ -160,10 +161,16 @@ export default function AdminPage() {
 
   async function removeProduct(product) {
     if (!window.confirm(`Permanently remove ${product.brand} (${product.type})?`)) return;
-    await runAction(
-      () => request(`/api/products/${product.id}`, { method: 'DELETE' }),
-      'Product removed.',
-    );
+    setError('');
+    setNotice('');
+    try {
+      await request(`/api/products/${product.id}`, { method: 'DELETE' });
+      setShowHiddenProducts(false);
+      setNotice('Product removed from inventory.');
+      await refresh();
+    } catch (reason) {
+      setError(reason.message);
+    }
   }
 
   async function completeOrder(order) {
@@ -276,11 +283,19 @@ export default function AdminPage() {
             <input aria-label="Stock quantity" type="number" min="0" step="1" placeholder="Stock" value={productForm.stock} onChange={(e) => setProductForm({ ...productForm, stock: e.target.value })} required />
             <button className="primary" type="submit" disabled={busy}>Add product</button>
           </form>
+          <label className="toolbar">
+            <input
+              type="checkbox"
+              checked={showHiddenProducts}
+              onChange={(event) => setShowHiddenProducts(event.target.checked)}
+            />
+            Show hidden products
+          </label>
           <div className="table-wrap">
             <table>
               <thead><tr><th>Product</th><th>Pack</th><th>Price (₹)</th><th>Stock</th><th>Image</th><th>Available</th><th>Actions</th></tr></thead>
               <tbody>
-                {products.map((product) => (
+                {products.filter((product) => showHiddenProducts || product.active).map((product) => (
                   <ProductRow
                     key={product.id}
                     product={product}

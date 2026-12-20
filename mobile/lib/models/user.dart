@@ -20,6 +20,14 @@ class User {
         role: json['role'] ?? 'customer',
         active: json['active'] ?? true,
       );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'phone': phone,
+        'name': name,
+        'role': role,
+        'active': active,
+      };
 }
 
 class Product {

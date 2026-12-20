@@ -19,6 +19,7 @@ flutter build apk --release --dart-define=API_BASE_URL=https://your-api.onrender
 ## Features
 
 - Phone OTP sign-in with customer/admin role routing
+- Securely restored login sessions across app closes until explicit logout or server token expiry
 - Customer shop groups products by brand and lets customers choose Single or Box
 - Cart, delivery address, UPI QR and cash on delivery
 - Order history, status updates, realtime refresh, and push notification hooks

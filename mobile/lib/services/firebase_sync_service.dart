@@ -48,12 +48,15 @@ class FirebaseSyncService {
   static Future<bool> initialize(ApiService api) async {
     final options = _firebaseOptions();
     final customToken = api.firebaseCustomToken;
-    if (options == null || customToken == null) return false;
+    if (options == null) return false;
     if (Firebase.apps.isEmpty) {
       await Firebase.initializeApp(options: options);
     }
-    await firebase_auth.FirebaseAuth.instance
-        .signInWithCustomToken(customToken);
+    if (firebase_auth.FirebaseAuth.instance.currentUser == null) {
+      if (customToken == null) return false;
+      await firebase_auth.FirebaseAuth.instance
+          .signInWithCustomToken(customToken);
+    }
     FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
     await FirebaseMessaging.instance.requestPermission();
     final deviceToken = await FirebaseMessaging.instance.getToken();

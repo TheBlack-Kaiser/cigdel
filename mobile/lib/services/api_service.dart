@@ -2,6 +2,8 @@ import 'dart:io';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show PlatformException;
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 
 import '../models/user.dart';
@@ -21,9 +23,58 @@ class ApiException implements Exception {
 }
 
 class ApiService extends ChangeNotifier {
+  static const _storage = FlutterSecureStorage();
+  static const _tokenKey = 'session_access_token';
+  static const _userKey = 'session_user';
+
   String? token;
   String? firebaseCustomToken;
   User? user;
+
+  Future<bool> restoreSession() async {
+    final savedToken = await _storage.read(key: _tokenKey);
+    final savedUser = await _storage.read(key: _userKey);
+    if (savedToken == null || savedUser == null) {
+      await _clearStoredSession();
+      return false;
+    }
+
+    final decodedUser = _decode(savedUser);
+    if (decodedUser is! Map<String, dynamic>) {
+      await _clearStoredSession();
+      return false;
+    }
+    final restoredUser = User.fromJson(decodedUser);
+    if (restoredUser.role != 'admin' && restoredUser.role != 'customer') {
+      await _clearStoredSession();
+      return false;
+    }
+
+    token = savedToken;
+    user = restoredUser;
+    firebaseCustomToken = null;
+    notifyListeners();
+    return true;
+  }
+
+  Future<void> _saveSession(String accessToken, User signedInUser) async {
+    try {
+      await _storage.write(key: _tokenKey, value: accessToken);
+      await _storage.write(
+        key: _userKey,
+        value: jsonEncode(signedInUser.toJson()),
+      );
+    } on PlatformException catch (error) {
+      await _clearStoredSession();
+      throw ApiException(
+          'Could not securely save the login session: ${error.message ?? error.code}');
+    }
+  }
+
+  Future<void> _clearStoredSession() async {
+    await _storage.delete(key: _tokenKey);
+    await _storage.delete(key: _userKey);
+  }
 
   Map<String, String> _headers({bool json = true}) {
     final headers = <String, String>{};
@@ -83,9 +134,12 @@ class ApiService extends ChangeNotifier {
         ));
     _requireSuccess(response);
     final body = _decode(response.body) as Map<String, dynamic>;
-    token = body['access_token'] as String;
+    final accessToken = body['access_token'] as String;
+    final signedInUser = User.fromJson(body['user'] as Map<String, dynamic>);
+    await _saveSession(accessToken, signedInUser);
+    token = accessToken;
     firebaseCustomToken = body['firebase_custom_token'] as String?;
-    user = User.fromJson(body['user'] as Map<String, dynamic>);
+    user = signedInUser;
     notifyListeners();
     return user!;
   }
@@ -266,10 +320,18 @@ class ApiService extends ChangeNotifier {
     _requireSuccess(response);
   }
 
-  void logout() {
-    token = null;
-    firebaseCustomToken = null;
-    user = null;
-    notifyListeners();
+  Future<void> logout() async {
+    try {
+      await _clearStoredSession();
+    } on PlatformException catch (error) {
+      throw ApiException(
+        'Could not clear the saved login securely: ${error.message ?? error.code}',
+      );
+    } finally {
+      token = null;
+      firebaseCustomToken = null;
+      user = null;
+      notifyListeners();
+    }
   }
 }

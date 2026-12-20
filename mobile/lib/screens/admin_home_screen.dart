@@ -17,6 +17,7 @@ class AdminHomeScreen extends StatefulWidget {
 class _AdminHomeScreenState extends State<AdminHomeScreen> {
   int tab = 0;
   bool loading = false;
+  bool showHiddenProducts = false;
   List<Order> orders = [];
   List<Product> products = [];
 
@@ -111,7 +112,14 @@ class _AdminHomeScreenState extends State<AdminHomeScreen> {
   }
 
   Future<void> _logout() async {
-    context.read<ApiService>().logout();
+    try {
+      await context.read<ApiService>().logout();
+    } on ApiException catch (error) {
+      if (mounted) {
+        _showMessage('Could not clear saved session: ${error.message}');
+      }
+    }
+    if (!mounted) return;
     Navigator.of(context).pushAndRemoveUntil(
       MaterialPageRoute<void>(builder: (_) => const LoginScreen()),
       (_) => false,
@@ -220,22 +228,40 @@ class _AdminHomeScreenState extends State<AdminHomeScreen> {
         children: [
           _NewProductForm(onCreated: _refresh),
           const SizedBox(height: 12),
-          if (products.isEmpty)
+          CheckboxListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Show hidden products'),
+            value: showHiddenProducts,
+            onChanged: (value) =>
+                setState(() => showHiddenProducts = value ?? false),
+          ),
+          if (visibleProducts.isEmpty)
             const Padding(
               padding: EdgeInsets.all(24),
-              child: Center(child: Text('No inventory entries yet.')),
+              child: Center(child: Text('No products in this inventory view.')),
             ),
-          for (final product in products)
+          for (final product in visibleProducts)
             _ProductEditor(
               key: ValueKey(product.id),
               product: product,
               onChanged: _refresh,
               onMessage: _showMessage,
+              onRemoved: (productId) {
+                if (!mounted) return;
+                setState(() {
+                  showHiddenProducts = false;
+                  products.removeWhere((item) => item.id == productId);
+                });
+              },
             ),
         ],
       ),
     );
   }
+
+  List<Product> get visibleProducts => showHiddenProducts
+      ? products
+      : products.where((product) => product.active).toList();
 
   String _sizeLabel(String type) => type == 'box' ? 'Box' : 'Single';
 }
@@ -359,11 +385,13 @@ class _ProductEditor extends StatefulWidget {
     required this.product,
     required this.onChanged,
     required this.onMessage,
+    required this.onRemoved,
   });
 
   final Product product;
   final Future<void> Function() onChanged;
   final void Function(String) onMessage;
+  final void Function(int) onRemoved;
 
   @override
   State<_ProductEditor> createState() => _ProductEditorState();
@@ -468,17 +496,20 @@ class _ProductEditorState extends State<_ProductEditor> {
     if (confirmed != true) return;
     await _run(
       () => context.read<ApiService>().deleteProduct(widget.product.id),
-      'Product removed.',
+      'Product removed from inventory.',
+      onSuccess: () => widget.onRemoved(widget.product.id),
     );
   }
 
   Future<void> _run(
     Future<void> Function() action,
-    String successMessage,
-  ) async {
+    String successMessage, {
+    VoidCallback? onSuccess,
+  }) async {
     setState(() => busy = true);
     try {
       await action();
+      onSuccess?.call();
       widget.onMessage(successMessage);
       await widget.onChanged();
     } on ApiException catch (error) {

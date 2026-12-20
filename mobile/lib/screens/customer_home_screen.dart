@@ -160,8 +160,13 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
       if (mounted) {
         _showMessage('Could not sign out of Firebase: ${error.message}');
       }
-    } finally {
-      api.logout();
+    }
+    try {
+      await api.logout();
+    } on ApiException catch (error) {
+      if (mounted) {
+        _showMessage('Could not clear saved session: ${error.message}');
+      }
     }
     if (!mounted) return;
     Navigator.of(context).pushAndRemoveUntil(
